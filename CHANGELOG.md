@@ -16,6 +16,8 @@ Datapoint rules say more, and another page of the system can make one ready.
   condition compares with a name as well, and the form shows the entries.
 - **An empty comparison value:** "is not" with nothing reports as soon as a text datapoint says something.
 - **A link in the message:** a datapoint rule can link to a path of the system's page.
+- **Report every time:** a rule can be exempt from the repeat suppression. Without it a second alarm within the hour
+  was held back, and never sent when it was over before the hour ended.
 - The forms are one column on a phone.
 
 ## [0.1.0] - 2026-11-21

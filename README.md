@@ -61,7 +61,8 @@ also sofort alles Wichtige. Der Tagesbericht ist angelegt und ausgeschaltet.
 - **Ruhezeiten:** Was währenddessen passiert, kommt bei ihrem Ende als eine Nachricht je Regel, ohne das, was bis
   dahin vorbei war. Eine Regel kann die Ruhezeiten ignorieren.
 - **Wiederholungsunterdrückung:** Dieselbe Sache wird innerhalb der eingestellten Zeit (Standard 60 min) nicht noch
-  einmal gemeldet; steht sie danach noch an, wird sie dann gemeldet.
+  einmal gemeldet; steht sie danach noch an, wird sie dann gemeldet. Eine Regel kann davon ausgenommen werden
+  (*Jedes Mal melden*): Ein Alarm soll auch dann gemeldet werden, wenn der letzte erst fünf Minuten her ist.
 - **Mengenlimit:** höchstens so viele Nachrichten je Kanal und Stunde (Standard 30); die nächste Nachricht sagt, wie
   viele zurückgehalten wurden.
 - **Priorität** niedrig, normal, hoch – auf die Skala des jeweiligen Kanals übersetzt.
@@ -121,7 +122,7 @@ das tun.
 | `for_s` | erst nach so vielen Sekunden |
 | `label` | was die Nachricht sagt, mit den Platzhaltern von oben |
 | `link` | ein Pfad der Seite des Systems |
-| `name`, `priority` (`low`, `normal`, `high`), `resolved` (`1`/`0`), `batch_s`, `ignore_quiet` | wie im Formular |
+| `name`, `priority` (`low`, `normal`, `high`), `resolved` (`1`/`0`), `batch_s`, `ignore_quiet`, `every_time` | wie im Formular |
 
 Eine Seite, die in der Oberfläche des Systems eingebettet ist, kann dem Notify-Fenster keinen Link mitgeben. Sie legt
 stattdessen dieselbe Abfrage (ab dem `?`) unter dem Schlüssel `notify.rule-new` in den `sessionStorage` und öffnet

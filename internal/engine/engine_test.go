@@ -163,6 +163,17 @@ func TestRepeatSuppression(t *testing.T) {
 	if n := len(f.take()); n != 1 {
 		t.Fatalf("a subject that stays is announced when its window ends: %d", n)
 	}
+	// a rule that reports every time: the second alarm within the hour is said, and its end
+	f.c.Rules[0].EveryTime = true
+	for i := 0; i < 2; i++ {
+		f.service("B", "Alarm", "x", false)
+		f.run(time.Second)
+		f.service("B", "Alarm", "x", true)
+		f.run(time.Minute)
+		if out := f.take(); len(out) != 2 || out[0].Message.Resolved || !out[1].Message.Resolved {
+			t.Fatalf("round %d of a rule that reports every time: %+v", i, out)
+		}
+	}
 }
 
 func TestQuietHours(t *testing.T) {

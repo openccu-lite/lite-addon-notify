@@ -60,7 +60,8 @@ matters at once. The daily digest is there, switched off.
 - **Quiet hours:** what happens meanwhile arrives as one message per rule when they end, without what was over by
   then. A rule can ignore the quiet hours.
 - **Repeat suppression:** the same matter is not announced again within the time you set (60 min by default); if it
-  still stands afterwards, it is announced then.
+  still stands afterwards, it is announced then. A rule can be exempt from it (*Report every time*): an alarm is to be
+  reported even when the last one was five minutes ago.
 - **Rate limit:** at most that many messages per channel and hour (30 by default); the next message says how many were
   held back.
 - **Priority** low, normal, high - mapped to each channel's own scale.
@@ -118,7 +119,7 @@ the form filled in, you only choose the channels and save. Nothing is saved befo
 | `for_s` | only after that many seconds |
 | `label` | what the message says, with the placeholders above |
 | `link` | a path of the system's page |
-| `name`, `priority` (`low`, `normal`, `high`), `resolved` (`1`/`0`), `batch_s`, `ignore_quiet` | as in the form |
+| `name`, `priority` (`low`, `normal`, `high`), `resolved` (`1`/`0`), `batch_s`, `ignore_quiet`, `every_time` | as in the form |
 
 A page that is embedded in the system's interface cannot give Notify's frame a link. It puts the same query (from the
 `?` on) under the key `notify.rule-new` into the `sessionStorage` instead and opens `/nav/notify`; Notify takes it

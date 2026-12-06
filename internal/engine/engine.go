@@ -284,7 +284,7 @@ func (e *Engine) handle(ev Event, now time.Time, c config.Config) {
 		if r.Source == config.SrcService && r.HoldS > 0 {
 			ready = now.Add(time.Duration(r.HoldS) * time.Second)
 		}
-		if last, ok := e.st.LastNew[k]; ok && repeat > 0 && last.Add(repeat).After(ready) {
+		if last, ok := e.st.LastNew[k]; ok && repeat > 0 && !r.EveryTime && last.Add(repeat).After(ready) {
 			ready = last.Add(repeat)
 		}
 		e.st.Pending[r.ID] = append(e.st.Pending[r.ID], &entry{Event: ev, Ready: ready})

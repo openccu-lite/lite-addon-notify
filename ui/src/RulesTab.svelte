@@ -80,6 +80,7 @@
             parts.push(r.batch_s ? t('batched {time}', {time: seconds(r.batch_s)}) : t('at once'));
             if (r.resolved) parts.push(t('also when over'));
             if (r.ignore_quiet) parts.push(t('ignores quiet hours'));
+            if (r.every_time) parts.push(t('every time'));
         }
         return parts.join(' · ');
     }

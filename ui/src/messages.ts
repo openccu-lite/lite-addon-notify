@@ -127,6 +127,8 @@ export const MESSAGES: Catalogue = {
     "batched {time}": {de: "gebündelt {time}", en: "batched {time}"},
     "at once": {de: "sofort", en: "at once"},
     "also when over": {de: "auch wenn vorbei", en: "also when over"},
+    "Report every time, however soon after the last time (no repeat suppression)": {de: "Jedes Mal melden, auch kurz nacheinander (keine Wiederholungsunterdrückung)", en: "Report every time, however soon after the last time (no repeat suppression)"},
+    "every time": {de: "jedes Mal", en: "every time"},
     "ignores quiet hours": {de: "ignoriert Ruhezeiten", en: "ignores quiet hours"},
     "Add rule": {de: "Regel hinzufügen", en: "Add rule"},
     "What should the rule report?": {de: "Was soll die Regel melden?", en: "What should the rule report?"},

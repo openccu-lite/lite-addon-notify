@@ -74,15 +74,15 @@ describe('a rule prefilled from a link', () => {
     it('reads the datapoint, the condition and how it is delivered', () => {
         const q = new URLSearchParams({interface: 'Alarm', address: 'area-haus:1', key: 'ALARM', op: 'true', label: '{ALARM_KIND|INTRUSION=Einbruch}: {ALARM_SENSOR}', link: '/addons/alarm/', name: 'Alarm im Haus', priority: 'high', resolved: '1'});
         const r = ruleFromLink('#rule-new?' + q.toString())!;
-        expect(r).toMatchObject({id: '', name: 'Alarm im Haus', source: 'datapoint', enabled: true, channels: [], priority: 'high', resolved: true, batch_s: 0, ignore_quiet: false});
+        expect(r).toMatchObject({id: '', name: 'Alarm im Haus', source: 'datapoint', enabled: true, channels: [], priority: 'high', resolved: true, batch_s: 0, ignore_quiet: false, every_time: false});
         expect(r.datapoint).toEqual({interface: 'Alarm', address: 'area-haus:1', key: 'ALARM', op: 'true', value: '', for_s: 0, label: '{ALARM_KIND|INTRUSION=Einbruch}: {ALARM_SENSOR}', link: '/addons/alarm/'});
         // the bare query, as a page inside the shell hands it over
         expect(ruleFromLink('?' + q.toString())).toEqual(r);
     });
     it('takes an empty comparison value, a time and the other switches', () => {
-        const r = ruleFromLink('#rule-new?interface=Alarm&address=area-haus:1&key=ALARM_SENSOR&op=ne&value=&for_s=600&batch_s=30&resolved=0&ignore_quiet=true')!;
+        const r = ruleFromLink('#rule-new?interface=Alarm&address=area-haus:1&key=ALARM_SENSOR&op=ne&value=&for_s=600&batch_s=30&resolved=0&ignore_quiet=true&every_time=1')!;
         expect(r.datapoint).toMatchObject({op: 'ne', value: '', for_s: 600});
-        expect(r).toMatchObject({name: '', priority: 'normal', resolved: false, batch_s: 30, ignore_quiet: true});
+        expect(r).toMatchObject({name: '', priority: 'normal', resolved: false, batch_s: 30, ignore_quiet: true, every_time: true});
         expect(ruleFromLink('#rule-new?interface=i&address=a&key=STATE&op=eq&value=ARMED_FULL')!.datapoint!.value).toBe('ARMED_FULL');
     });
     it('drops what a rule cannot have', () => {

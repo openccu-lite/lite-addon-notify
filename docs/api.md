@@ -54,7 +54,7 @@ keeps the stored one; `clear: ["password"]` removes one.
 
 ### A rule
 
-`{id, name, enabled, source, channels, priority, resolved, batch_s, ignore_quiet, title, body}` and the source's filter:
+`{id, name, enabled, source, channels, priority, resolved, batch_s, ignore_quiet, every_time, title, body}` and the source's filter:
 
 | `source` | Filter |
 | --- | --- |
@@ -101,7 +101,7 @@ saves. Nothing is saved by the link.
 ```
 
 - `interface`, `address`, `key` are needed; `op` (default `true`), `value`, `for_s`, `label`, `link`, `name`,
-  `priority`, `resolved` (`1`/`0`, default `1`), `batch_s` and `ignore_quiet` are the rule's fields. What a rule cannot
+  `priority`, `resolved` (`1`/`0`, default `1`), `batch_s`, `ignore_quiet` and `every_time` are the rule's fields. What a rule cannot
   have is dropped (an unknown `op` or `priority`, a `link` that is not a path of the system's page).
 - The page takes the link when it loads and when the hash changes, and removes it from its address.
 - **From inside the system's shell**, where a page cannot give Notify's frame a hash: put the query (from the `?` on)

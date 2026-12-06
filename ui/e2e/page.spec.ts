@@ -242,6 +242,7 @@ const ALARM_RULE = new URLSearchParams({
     name: 'Alarm im Haus',
     priority: 'high',
     resolved: '1',
+    every_time: '1',
 }).toString();
 
 test('a rule made ready by a link: the channels are chosen, and the message says kind and sensor', async ({page}) => {
@@ -270,6 +271,8 @@ test('a rule made ready by a link: the channels are chosen, and the message says
     await expect(page.getByTestId('r-link')).toHaveValue('/addons/alarm/');
     await expect(page.getByTestId('r-priority')).toHaveValue('high');
     await expect(page.getByTestId('r-resolved')).toBeChecked();
+    await expect(page.getByTestId('r-every-time')).toBeChecked();
+    await expect(page.getByTestId('r-ignore-quiet')).not.toBeChecked();
     await expect(page.getByTestId('r-all-channels')).toBeChecked();
     // the preview shows where the other datapoints go
     await expect(page.getByTestId('r-preview-title')).toHaveText('Haus: ‹ALARM_KIND›: ‹ALARM_SENSOR›');
@@ -285,6 +288,7 @@ test('a rule made ready by a link: the channels are chosen, and the message says
     await page.getByTestId('r-save').click();
     await expect(page.getByTestId('rule-alarm-im-haus')).toContainText('area-haus:1 ALARM is true');
     await expect(page.getByTestId('rule-alarm-im-haus')).toContainText('Sink');
+    await expect(page.getByTestId('rule-alarm-im-haus')).toContainText('every time');
     await page.reload();
     await expect(page.getByRole('tab', {name: /Status/})).toBeVisible();
     await expect(page.getByTestId('rule-dialog')).toBeHidden();
@@ -304,6 +308,16 @@ test('a rule made ready by a link: the channels are chosen, and the message says
     await event('ALARM_SENSOR', '');
     await event('ALARM', false);
     await expect.poll(async () => titles(page, '/sink/hook'), {timeout: 15_000}).toContain('Behoben: Haus: Einbruch: Haustür');
+    // the next alarm a moment later is reported as well: the rule reports every time, whatever
+    // the repeat suppression (an hour by default) says
+    await event('ALARM', true);
+    await event('ALARM_KIND', 3);
+    await event('ALARM_SENSOR', 'Paniktaste');
+    await expect.poll(async () => titles(page, '/sink/hook'), {timeout: 15_000}).toContain('Haus: Panik: Paniktaste');
+    await event('ALARM_KIND', 0);
+    await event('ALARM_SENSOR', '');
+    await event('ALARM', false);
+    await expect.poll(async () => titles(page, '/sink/hook'), {timeout: 15_000}).toContain('Behoben: Haus: Panik: Paniktaste');
 });
 
 test('the hand-over inside the shell, an empty comparison value, a list entry by its name', async ({page}) => {

@@ -65,6 +65,8 @@ export interface Rule {
     resolved: boolean;
     batch_s: number;
     ignore_quiet: boolean;
+    /** report the same matter every time, however soon after the last time (no repeat suppression) */
+    every_time?: boolean;
     severities?: string[];
     exclude_ids?: string[];
     kinds?: string[];
@@ -346,8 +348,8 @@ export const RULE_HANDOVER = 'notify.rule-new';
 
 /**
  * A datapoint rule prefilled from a link another page made: `#rule-new?interface=…&address=…&key=…`
- * with `op`, `value`, `for_s`, `label`, `link`, `name`, `priority`, `resolved`, `batch_s` and
- * `ignore_quiet` as the rule has them. Takes the hash (or the bare query); undefined when it is
+ * with `op`, `value`, `for_s`, `label`, `link`, `name`, `priority`, `resolved`, `batch_s`,
+ * `ignore_quiet` and `every_time` as the rule has them. Takes the hash (or the bare query); undefined when it is
  * not such a link or lacks the datapoint. Nothing is saved by it: the form opens with it, the
  * channels are the user's choice.
  */
@@ -376,6 +378,7 @@ export function ruleFromLink(link: string): Rule | undefined {
     r.priority = PRIORITIES.includes(priority) ? priority : 'normal';
     r.resolved = flag('resolved', true);
     r.ignore_quiet = flag('ignore_quiet', false);
+    r.every_time = flag('every_time', false);
     r.batch_s = count('batch_s', 3600);
     r.datapoint = {
         interface: iface,

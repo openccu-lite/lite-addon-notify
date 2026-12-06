@@ -314,6 +314,7 @@
             <p class="nfy-help">{t('What happens within the window goes out as one message; 0 sends every event at once, as its own message.')}</p>
             <label class="nfy-check"><input type="checkbox" bind:checked={draft.resolved} data-testid="r-resolved" /> {t('Also say when it is over ("resolved")')}</label>
             <label class="nfy-check"><input type="checkbox" bind:checked={draft.ignore_quiet} data-testid="r-ignore-quiet" /> {t('Send during the quiet hours too')}</label>
+            <label class="nfy-check"><input type="checkbox" bind:checked={draft.every_time} data-testid="r-every-time" /> {t('Report every time, however soon after the last time (no repeat suppression)')}</label>
         {/if}
         <label class="nfy-check"><input type="checkbox" bind:checked={templates} data-testid="r-templates" /> {t('Own title and body (templates)')}</label>
         {#if templates}

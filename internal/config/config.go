@@ -138,6 +138,9 @@ type Rule struct {
 	BatchS int `json:"batch_s"`
 	// IgnoreQuiet sends during the quiet hours too.
 	IgnoreQuiet bool `json:"ignore_quiet"`
+	// EveryTime reports the same matter every time it comes, however soon after the last time:
+	// the settings' repeat suppression does not hold the rule's messages back (an alarm).
+	EveryTime bool `json:"every_time,omitempty"`
 
 	// Severities (warning): error, warning, info. ExcludeIDs: warning ids to leave out.
 	Severities []string `json:"severities,omitempty"`
@@ -948,7 +951,7 @@ func NormalizeRule(in Rule, channels []Channel) (Rule, error) {
 	if len(in.Name) > 64 {
 		return in, invalid("name", "at most 64 characters")
 	}
-	out := Rule{ID: in.ID, Name: in.Name, Enabled: in.Enabled, Source: in.Source, Priority: in.Priority, Resolved: in.Resolved, BatchS: in.BatchS, IgnoreQuiet: in.IgnoreQuiet, Title: in.Title, Body: in.Body, Channels: []string{}}
+	out := Rule{ID: in.ID, Name: in.Name, Enabled: in.Enabled, Source: in.Source, Priority: in.Priority, Resolved: in.Resolved, BatchS: in.BatchS, IgnoreQuiet: in.IgnoreQuiet, EveryTime: in.EveryTime, Title: in.Title, Body: in.Body, Channels: []string{}}
 	known := map[string]bool{}
 	for _, ch := range channels {
 		known[ch.ID] = true

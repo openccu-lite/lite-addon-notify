@@ -197,7 +197,7 @@ func TestRules(t *testing.T) {
 		t.Errorf("rule: %+v", r)
 	}
 	// "is not equal to nothing": an empty value to compare a text with; a link into the system's page
-	if r, err := s.PutRule(Rule{Name: "Alarm", Source: SrcDatapoint, Datapoint: &Datapoint{Interface: "Alarm", Address: "area-haus:1", Key: "ALARM_SENSOR", Op: "ne", Value: " ", Label: " {ALARM_KIND}: {ALARM_SENSOR} ", Link: " /addons/alarm/#areas "}}); err != nil || r.Datapoint.Value != "" || r.Datapoint.Label != "{ALARM_KIND}: {ALARM_SENSOR}" || r.Datapoint.Link != "/addons/alarm/#areas" {
+	if r, err := s.PutRule(Rule{Name: "Alarm", Source: SrcDatapoint, Datapoint: &Datapoint{Interface: "Alarm", Address: "area-haus:1", Key: "ALARM_SENSOR", Op: "ne", Value: " ", Label: " {ALARM_KIND}: {ALARM_SENSOR} ", Link: " /addons/alarm/#areas "}, EveryTime: true}); err != nil || !r.EveryTime || r.Datapoint.Value != "" || r.Datapoint.Label != "{ALARM_KIND}: {ALARM_SENSOR}" || r.Datapoint.Link != "/addons/alarm/#areas" {
 		t.Errorf("an empty value: %+v %v", r.Datapoint, err)
 	}
 	// a second one of the same name gets its own id
