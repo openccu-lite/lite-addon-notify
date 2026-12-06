@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.1] - 2026-12-06
+
+The page's bar looks like the other addons' now.
+
+- **The bar on top** is the same as in Logic and homematic-manager: one flat line with the name, the tabs as tall as
+  the bar and the version at the right; on a narrow window two lines, the tabs scrolling in theirs.
+- Updated to occulite-ui 0.3.1: a dialog that is opened again right after it was closed stays open.
+
 ## [0.2.0] - 2026-12-06
 
 Datapoint rules say more, and another page of the system can make one ready.

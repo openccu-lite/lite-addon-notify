@@ -16,23 +16,7 @@ body,
     min-height: 0;
 }
 
-.nfy-header {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 6px 12px 0;
-    flex-wrap: wrap;
-}
-
-.nfy-header h1 {
-    font-size: 1.05rem;
-    font-weight: 600;
-    margin: 0 4px 0 0;
-}
-
-.nfy-spacer {
-    flex: 1;
-}
+/* The bar is the kit's Header (Logic's and homematic-manager's). */
 
 .nfy-page {
     flex: 1;

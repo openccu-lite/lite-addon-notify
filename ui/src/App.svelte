@@ -2,7 +2,7 @@
     // The page: what is open and how the channels do (Status), the channels, the rules, the
     // history of deliveries, the settings.
     import {onMount} from 'svelte';
-    import {Notices, Tabs, ThemeSwitch} from 'occulite-ui';
+    import {Header, Notices, ThemeSwitch} from 'occulite-ui';
     import {i18n, t} from 'occulite-ui/i18n';
     import {NoticesStore} from 'occulite-ui/notices';
     import {cycleTheme, theme} from 'occulite-ui/theme';
@@ -86,15 +86,16 @@
 </script>
 
 <div class="nfy-app" lang={i18n.language}>
-    <header class="nfy-header">
-        <h1>{t('Notifications')}</h1>
-        <Tabs {tabs} bind:active={tab} label={t('Notifications')} testId="tabs" />
-        <span class="nfy-spacer"></span>
-        {#if config}<span class="nfy-muted nfy-small">{t('Version {v}', {v: config.version})}</span>{/if}
-        {#if !theme.followsShell}
-            <ThemeSwitch theme={theme.choice} onclick={cycleTheme} />
-        {/if}
-    </header>
+    <!-- the bar is the kit's Header, as Logic's and homematic-manager's: one flat line of the kit's header height
+         (two below 1024 px), the tabs as tall as the bar, the page's own items at the right -->
+    <Header title={t('Notifications')} items={tabs} bind:active={tab} navLabel={t('Notifications')} testId="header">
+        {#snippet actions()}
+            {#if config}<span class="hmm-header-text" title={t('Version {v}', {v: config.version})} data-testid="version">{t('Version {v}', {v: config.version})}</span>{/if}
+            {#if !theme.followsShell}
+                <ThemeSwitch theme={theme.choice} onclick={cycleTheme} />
+            {/if}
+        {/snippet}
+    </Header>
     {#if loadError}
         <div class="nfy-banner" role="alert">{t('The page could not read the configuration: {error}', {error: loadError})}</div>
     {/if}

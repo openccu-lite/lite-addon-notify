@@ -406,3 +406,27 @@ test('German and dark: the page follows the browser when it is not in the shell'
     expect(new Set(widths).size).toBe(1);
     await context.close();
 });
+
+test('the bar is the kit\'s header: one line on a wide window, two on a phone, the version keeps its place', async ({browser}) => {
+    const context = await browser.newContext({locale: 'de-DE', viewport: {width: 1280, height: 800}, baseURL: 'http://127.0.0.1:18300/addons/notify/'});
+    const page = await context.newPage();
+    await page.goto('./');
+    const bar = page.getByTestId('header');
+    await expect(bar.getByRole('tab', {name: /Regeln/})).toBeVisible();
+    await expect(bar.getByRole('heading', {name: 'Benachrichtigungen'})).toBeVisible();
+    await expect(page.getByTestId('version')).toContainText('Version');
+    // the kit's header height (36 px), with the tabs as tall as the bar
+    const wide = await bar.boundingBox();
+    expect(Math.round(wide!.height)).toBe(36);
+    const tabBox = await bar.getByRole('tab', {name: /Status/}).boundingBox();
+    expect(tabBox!.height).toBeGreaterThan(30);
+    // the open tab follows a choice, and the page with it
+    await bar.getByRole('tab', {name: /Verlauf/}).click();
+    await expect(bar.getByRole('tab', {name: /Verlauf/})).toHaveAttribute('aria-selected', 'true');
+    // a phone: two lines (the name and the version, then the tabs), nothing wider than the window
+    await page.setViewportSize({width: 390, height: 844});
+    await expect.poll(async () => Math.round((await bar.boundingBox())!.height)).toBe(72);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+    await context.close();
+});

@@ -6,7 +6,7 @@
     "de": "Warnungen, die Servicemeldungen der Geräte, eigene Datenpunkt-Regeln (Fenster länger als zehn Minuten offen, Temperatur unter einer Schwelle) und Systemereignisse versenden",
     "en": "Send warnings, the devices' service messages, datapoint rules of your own (a window open for more than ten minutes, a temperature below a threshold) and system events"
   },
-  "version": "0.2.0",
+  "version": "0.2.1",
   "homepage": "https://github.com/openccu-lite/lite-addon-notify",
   "licence": "MIT",
   "changelog": "https://github.com/openccu-lite/lite-addon-notify/blob/main/CHANGELOG.md",

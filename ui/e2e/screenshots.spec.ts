@@ -51,6 +51,11 @@ for (const scheme of ['light', 'dark'] as const) {
         await expect(page.getByTestId('chstat-handy-pushover')).toContainText('funktioniert', {timeout: 20_000});
         await page.waitForTimeout(500);
         await page.screenshot({path: out('01-status')});
+        // the bar on a phone, for the eye only (not in the readme): two lines, the tabs scroll in theirs
+        await page.setViewportSize({width: 390, height: 844});
+        await page.waitForTimeout(300);
+        await page.screenshot({path: `../build/shots/01-status-phone${suffix}.png`});
+        await page.setViewportSize({width: 1280, height: 860});
         await page.getByRole('tab', {name: /Kanäle/}).click();
         await page.waitForTimeout(300);
         await page.screenshot({path: out('02-kanaele')});
