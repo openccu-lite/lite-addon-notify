@@ -140,7 +140,10 @@ func run(o options) error {
 	var src *source.Sources
 	eng := engine.New(engine.Options{Config: cfg, System: hostname, Log: logf,
 		Open:     func(lang string) engine.Open { return src.Open(lang) },
-		Describe: func(iface, address, lang string) (string, []string) { return src.Describe(iface, address, lang) }})
+		Describe: func(iface, address, lang string) (string, []string) { return src.Describe(iface, address, lang) },
+		ValueName: func(iface, address, key string, raw json.RawMessage) string {
+			return src.ValueName(iface, address, key, raw)
+		}})
 	src = source.New(source.Options{Base: o.base, HTTP: &http.Client{Transport: &addonkit.AuthTransport{Source: token}}, Lite: lite, Engine: eng, Config: cfg, BootID: bootID, Log: logf})
 
 	statePath := filepath.Join(varDir, "state.json")

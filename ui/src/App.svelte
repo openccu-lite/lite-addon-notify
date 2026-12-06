@@ -13,13 +13,33 @@
     import SettingsTab from './SettingsTab.svelte';
     import StatusTab from './StatusTab.svelte';
     import {get} from './api.js';
-    import type {Config, Status} from './model.js';
+    import {RULE_HANDOVER, ruleFromLink, type Config, type Rule, type Status} from './model.js';
 
     const notices = new NoticesStore();
     let tab = $state('status');
     let config = $state<Config | undefined>();
     let status = $state<Status | undefined>();
     let loadError = $state('');
+    // a rule another page made ready: from the link's hash (#rule-new?…), or handed over in the
+    // session storage by a page inside the system's shell, which cannot give this frame a hash
+    let prefill = $state<Rule | undefined>();
+
+    function takeLink() {
+        let r = ruleFromLink(location.hash);
+        if (r) history.replaceState(null, '', location.pathname + location.search);
+        try {
+            const handed = sessionStorage.getItem(RULE_HANDOVER);
+            if (handed !== null) {
+                sessionStorage.removeItem(RULE_HANDOVER);
+                r ??= ruleFromLink(handed);
+            }
+        } catch {
+            /* no session storage: the link's hash is the way */
+        }
+        if (!r) return;
+        prefill = r;
+        tab = 'rules';
+    }
 
     async function loadConfig() {
         try {
@@ -41,8 +61,13 @@
     onMount(() => {
         void loadConfig();
         void loadStatus();
+        takeLink();
+        window.addEventListener('hashchange', takeLink);
         const poll = setInterval(() => void loadStatus(), 3000);
-        return () => clearInterval(poll);
+        return () => {
+            clearInterval(poll);
+            window.removeEventListener('hashchange', takeLink);
+        };
     });
 
     function changed(c: Config) {
@@ -80,7 +105,7 @@
             {:else if tab === 'channels'}
                 <ChannelsTab {config} {status} {notices} onchanged={changed} />
             {:else if tab === 'rules'}
-                <RulesTab {config} {notices} onchanged={changed} />
+                <RulesTab {config} {notices} onchanged={changed} {prefill} onprefilled={() => (prefill = undefined)} />
             {:else if tab === 'history'}
                 <HistoryTab {notices} />
             {:else}

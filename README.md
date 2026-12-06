@@ -73,6 +73,60 @@ Ein fehlgeschlagener Versand wird nach 10 s, 1 min, 5 min und 15 min wiederholt.
 200 Zustellungen mit dem Grund jedes Fehlers; ein Kanal, der dauerhaft scheitert, erscheint als Hinweis auf der
 Status-Seite des Systems.
 
+## Datenpunkt-Regeln
+
+Eine Datenpunkt-Regel meldet, wenn ein Wert eine Bedingung erfüllt: wahr oder falsch, gleich oder ungleich einem Wert,
+über oder unter einer Schwelle – auf Wunsch erst, wenn das eine Zeit lang so ist. Das Gerät oder den Kanal wählen Sie
+aus der Liste; jeder Datenpunkt des Systems geht, auch die einer Schnittstelle, die ein Addon mitbringt.
+
+- **Listen beim Namen:** Ein Datenpunkt, der eine Liste ist (ein Zustand `ARMED_FULL`, eine Betriebsart), erscheint in
+  der Nachricht mit dem Namen seines Eintrags statt mit dessen Nummer. Die Bedingung vergleicht mit dem Namen oder mit
+  der Nummer; das Formular zeigt die Einträge.
+- **Ein leerer Vergleichswert:** „ist ungleich“ mit leerem Wert heißt: der Datenpunkt enthält einen Text. So meldet
+  eine Regel, sobald ein Text-Datenpunkt etwas sagt.
+- **Link in der Nachricht:** ein Pfad der Seite des Systems (etwa `/addons/alarm/`), zu dem die Nachricht führt. Dazu
+  muss in den Einstellungen die Adresse des Systems stehen.
+
+### Der Text einer Datenpunkt-Regel
+
+Was die Nachricht sagt, bestimmen Sie im Feld *Die Nachricht sagt*. Dort lassen sich **weitere Datenpunkte desselben
+Kanals** einsetzen:
+
+| Im Text | Wird zu |
+| --- | --- |
+| `{ALARM_SENSOR}` | dem Wert des Datenpunkts `ALARM_SENSOR` in dem Moment, in dem die Regel auslöst; bei einer Liste dem Namen des Eintrags |
+| `{ALARM_KIND\|INTRUSION=Einbruch\|PANIC=Panik}` | `Einbruch` beim Wert `INTRUSION`, `Panik` bei `PANIC`, sonst dem Wert selbst |
+| `{STATE\|0=zu\|1=offen}` | eigenen Wörtern für Zahlen |
+
+Eine Regel auf `ALARM` „ist wahr“ mit dem Text `{ALARM_KIND|INTRUSION=Einbruch|PANIC=Panik}: {ALARM_SENSOR}` meldet
+also „Einbruch: Haustür“. Ändert eine Schnittstelle mehrere Datenpunkte in einem Zug, wartet die Regel einen Moment,
+bis alle da sind. Die „Behoben“-Nachricht sagt dasselbe wie die Meldung, auch wenn die Datenpunkte dann schon wieder
+leer sind. Ein Datenpunkt, von dem das System keinen Wert kennt, erscheint als `?`; die Vorschau zeigt an seiner
+Stelle `‹NAME›`. In eigenen Vorlagen stehen dieselben Werte als `items[0].values.NAME`.
+
+### Eine Regel per Link vorbereiten
+
+Eine andere Seite des Systems – ein Addon, eine eigene Übersicht – kann eine Datenpunkt-Regel **vorbereiten**: Der
+Link öffnet das Formular ausgefüllt, Sie wählen nur noch die Kanäle und speichern. Gespeichert wird nichts, bevor Sie
+das tun.
+
+```
+/addons/notify/#rule-new?interface=Alarm&address=area-haus:1&key=ALARM&op=true&priority=high&resolved=1&name=Haus%3A%20Alarm&label=…&link=%2Faddons%2Falarm%2F
+```
+
+| Parameter | |
+| --- | --- |
+| `interface`, `address`, `key` | der Datenpunkt (nötig) |
+| `op`, `value` | die Bedingung: `true`, `false`, `eq`, `ne`, `gt`, `ge`, `lt`, `le`; `value` darf bei `eq` und `ne` leer sein |
+| `for_s` | erst nach so vielen Sekunden |
+| `label` | was die Nachricht sagt, mit den Platzhaltern von oben |
+| `link` | ein Pfad der Seite des Systems |
+| `name`, `priority` (`low`, `normal`, `high`), `resolved` (`1`/`0`), `batch_s`, `ignore_quiet` | wie im Formular |
+
+Eine Seite, die in der Oberfläche des Systems eingebettet ist, kann dem Notify-Fenster keinen Link mitgeben. Sie legt
+stattdessen dieselbe Abfrage (ab dem `?`) unter dem Schlüssel `notify.rule-new` in den `sessionStorage` und öffnet
+`/nav/notify`; Notify übernimmt sie beim Laden und löscht sie.
+
 ## Installation
 
 1. Das Paket `notify-<arch>-<version>.tar.gz` von der
@@ -126,6 +180,7 @@ Seite zeigt sie nie wieder an. Ein Deinstallieren lässt die Konfiguration für 
 | ![Kanäle](docs/screenshots/02-kanaele.png) | ![Regeln](docs/screenshots/04-regeln.png) |
 | ![Eine Datenpunkt-Regel, dunkel](docs/screenshots/05-regel-dunkel.png) | ![Verlauf, dunkel](docs/screenshots/06-verlauf-dunkel.png) |
 | ![Einstellungen](docs/screenshots/07-einstellungen.png) | ![Status, dunkel](docs/screenshots/01-status-dunkel.png) |
+| ![Eine vorbereitete Regel](docs/screenshots/08-regel-vorbereitet.png) | ![Eine vorbereitete Regel, dunkel](docs/screenshots/08-regel-vorbereitet-dunkel.png) |
 
 ## Entwicklung
 
@@ -134,7 +189,7 @@ go test -race ./...                         # die Go-Tests: jeder Kanal gegen ei
 NOTIFY_DOCKER=1 go test -count=1 -run Mosquitto ./internal/channel/   # MQTT gegen einen echten Mosquitto in Docker
 (cd ui && npm ci && npm run check && npm test && npm run build)
 (cd ui && npx playwright test)              # die Seite gegen das System-Double (scripts/dev-serve.sh)
-VERSION=0.1.0 scripts/build.sh              # die Pakete für aarch64, x86_64 und armv7l
+VERSION=0.2.0 scripts/build.sh              # die Pakete für aarch64, x86_64 und armv7l
 ```
 
 `scripts/dev-serve.sh` startet den Daemon gegen ein kleines Demo-System: Seite unter

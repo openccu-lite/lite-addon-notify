@@ -76,5 +76,33 @@ for (const scheme of ['light', 'dark'] as const) {
         await page.getByRole('tab', {name: /Einstellungen/}).click();
         await page.waitForTimeout(500);
         await page.screenshot({path: out('07-einstellungen'), fullPage: true});
+        // a rule another page made ready (the alarm addon's "In Notify einrichten")
+        const link =
+            './#rule-new?' +
+            new URLSearchParams({
+                interface: 'Alarm',
+                address: 'area-haus:1',
+                key: 'ALARM',
+                op: 'true',
+                label: '{ALARM_KIND|INTRUSION=Einbruch|TAMPER=Sabotage|PANIC=Panik|HAZARD=Gefahr}: {ALARM_SENSOR}',
+                link: '/addons/alarm/',
+                name: 'Haus: Alarm',
+                priority: 'high',
+                resolved: '1',
+            }).toString();
+        await page.goto(link);
+        await expect(page.getByTestId('r-prefilled')).toBeVisible();
+        await expect(page.getByTestId('r-preview-title')).toBeVisible();
+        await page.waitForTimeout(500);
+        await page.screenshot({path: out('08-regel-vorbereitet')});
+        // a phone, for the eye only (not in the readme)
+        await page.setViewportSize({width: 390, height: 844});
+        await page.waitForTimeout(300);
+        await page.screenshot({path: `../build/shots/08-regel-vorbereitet-phone${suffix}.png`});
+        await page.getByTestId('r-link').scrollIntoViewIfNeeded();
+        await page.waitForTimeout(200);
+        await page.screenshot({path: `../build/shots/08-regel-vorbereitet-phone-2${suffix}.png`});
+        await page.getByTestId('r-save').scrollIntoViewIfNeeded();
+        await page.screenshot({path: `../build/shots/08-regel-vorbereitet-phone-3${suffix}.png`});
     });
 }

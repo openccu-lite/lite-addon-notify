@@ -6,9 +6,19 @@
     import {i18n, t} from 'occulite-ui/i18n';
 
     import {ApiError, get, post, put} from './api.js';
-    import {emptyRule, OPS, PRIORITIES, SERVICE_KINDS, SEVERITIES, SYSTEM_KINDS, type Config, type Device, type Rule, type Source} from './model.js';
+    import {emptyRule, OPS, PRIORITIES, sameCondition, SERVICE_KINDS, SEVERITIES, SYSTEM_KINDS, valueName, type Config, type DatapointInfo, type Device, type Rule, type Source} from './model.js';
 
-    let {open, rule, source, config, onclose, onsaved}: {open: boolean; rule: Rule | undefined; source: Source | undefined; config: Config; onclose: () => void; onsaved: (c: Config) => void} = $props();
+    // prefill: a new rule another page made ready through a link (model.ruleFromLink); the form
+    // opens with it and saves nothing by itself
+    let {
+        open,
+        rule,
+        source,
+        prefill,
+        config,
+        onclose,
+        onsaved,
+    }: {open: boolean; rule: Rule | undefined; source: Source | undefined; prefill?: Rule | undefined; config: Config; onclose: () => void; onsaved: (c: Config) => void} = $props();
 
     let draft = $state<Rule>(emptyRule('warning'));
     let error = $state('');
@@ -18,6 +28,8 @@
     let exclude = $state('');
     let devices = $state<Device[] | undefined>();
     let devicesError = $state('');
+    let infos = $state<DatapointInfo[]>([]);
+    let prefilled = $state(false);
     let preview = $state<{title: string; body: string} | undefined>();
     let previewError = $state('');
     let templates = $state(false);
@@ -28,12 +40,15 @@
         if (!open) return;
         const from = rule;
         const kind = source;
+        const given = from ? undefined : prefill;
         untrack(() => {
-            const base = from ? structuredClone($state.snapshot(from)) : emptyRule(kind ?? 'warning');
-            if (!from) base.name = t('rule.' + base.source);
+            const base = from ? structuredClone($state.snapshot(from)) : given ? structuredClone($state.snapshot(given)) : emptyRule(kind ?? 'warning');
+            if (!from && base.name === '') base.name = t('rule.' + base.source);
             if (base.source === 'datapoint' && !base.datapoint) base.datapoint = {interface: '', address: '', key: '', op: 'true'};
             // the API leaves out what is zero or empty; the form shows it
-            if (base.datapoint) base.datapoint = {value: '', for_s: 0, label: '', ...base.datapoint};
+            if (base.datapoint) base.datapoint = {value: '', for_s: 0, label: '', link: '', ...base.datapoint};
+            prefilled = given !== undefined;
+            infos = [];
             if (base.source === 'service') base.hold_s ??= 0;
             draft = base;
             allChannels = base.channels.length === 0;
@@ -74,7 +89,7 @@
         }
         b.batch_s = Number(b.batch_s) || 0;
         if (b.hold_s !== undefined) b.hold_s = Number(b.hold_s) || 0;
-        if (b.datapoint) b.datapoint = {...b.datapoint, for_s: Number(b.datapoint.for_s) || 0};
+        if (b.datapoint) b.datapoint = {...b.datapoint, for_s: Number(b.datapoint.for_s) || 0, link: (b.datapoint.link ?? '').trim()};
         return b;
     }
 
@@ -87,7 +102,37 @@
 
     const dp = $derived(draft.datapoint);
     const device = $derived(devices?.find((d) => d.interface === dp?.interface && d.address === dp?.address));
-    const needsValue = $derived(dp !== undefined && dp.op !== 'true' && dp.op !== 'false');
+    const takesValue = $derived(dp !== undefined && dp.op !== 'true' && dp.op !== 'false');
+    // "equals" and "is not" take an empty value: a text that says nothing, or something
+    const needsValue = $derived(takesValue && dp?.op !== 'eq' && dp?.op !== 'ne');
+    const info = $derived(infos.find((i) => i.key === dp?.key));
+    const linkValid = $derived(/^(\/(?!\/)[^\s\\]*)?$/.test(dp?.link ?? ''));
+    // a rule that already watches the same datapoint with the same condition
+    const twin = $derived(isNew && draft.source === 'datapoint' ? config.rules.find((r) => sameCondition(r, draft)) : undefined);
+
+    // what the channel's description says of its datapoints: which are lists, and their entries
+    $effect(() => {
+        if (!open || draft.source !== 'datapoint') return;
+        const iface = dp?.interface ?? '';
+        const address = dp?.address ?? '';
+        if (iface === '' || address === '') {
+            infos = [];
+            return;
+        }
+        let stale = false;
+        const timer = setTimeout(async () => {
+            try {
+                const l = await get<DatapointInfo[]>(`api/v1/datapoints?interface=${encodeURIComponent(iface)}&address=${encodeURIComponent(address)}`);
+                if (!stale) infos = l;
+            } catch {
+                if (!stale) infos = [];
+            }
+        }, 200);
+        return () => {
+            stale = true;
+            clearTimeout(timer);
+        };
+    });
     const valid = $derived.by(() => {
         if (draft.name.trim() === '') return false;
         if (!allChannels && draft.channels.length === 0) return false;
@@ -98,7 +143,7 @@
             case 'system':
                 return (draft.kinds ?? []).length > 0;
             case 'datapoint':
-                return !!dp && dp.interface !== '' && dp.address !== '' && dp.key !== '' && (!needsValue || (dp.value ?? '') !== '');
+                return !!dp && dp.interface !== '' && dp.address !== '' && dp.key !== '' && (!needsValue || (dp.value ?? '') !== '') && linkValid;
             case 'digest':
                 return /^\d\d:\d\d$/.test(draft.time ?? '');
         }
@@ -144,6 +189,15 @@
 </script>
 
 <Dialog {open} title={isNew ? t('New rule: {source}', {source: t('rule.' + draft.source)}) : t('Rule {name}', {name: rule?.name ?? ''})} width="46rem" closable={!busy} {onclose} testId="rule-dialog">
+    {#if prefilled}
+        <p class="nfy-prefill" data-testid="r-prefilled">
+            {t('This rule was made ready by another page of the system. Choose the channels it sends to and save it; nothing is sent before that.')}
+            {#if config.channels.length === 0}<strong data-testid="r-prefilled-no-channel">{t('There is no channel yet: the rule sends nothing until you add one under Channels.')}</strong>{/if}
+        </p>
+    {/if}
+    {#if twin}
+        <p class="nfy-prefill nfy-prefill-warn" data-testid="r-twin">{t('The rule {name} already watches this datapoint with the same condition.', {name: twin.name})}</p>
+    {/if}
     <div class="nfy-form">
         <label for="r-name">{t('Name')}</label>
         <input class="hmm-input" id="r-name" type="text" bind:value={draft.name} maxlength="64" data-testid="r-name" />
@@ -196,7 +250,8 @@
             <label for="r-key">{t('Datapoint')}</label>
             <input class="hmm-input" id="r-key" type="text" bind:value={dp.key} list="dp-keys" placeholder="STATE" spellcheck="false" data-testid="r-key" />
             <datalist id="dp-keys">
-                {#each device?.keys ?? [] as k (k.key)}<option value={k.key}>{String(k.value)}</option>{/each}
+                {#each device?.keys ?? [] as k (k.key)}<option value={k.key}>{valueName(infos.find((i) => i.key === k.key), k.value)}</option>{/each}
+                {#each infos.filter((i) => !device?.keys.some((k) => k.key === i.key)) as i (i.key)}<option value={i.key}></option>{/each}
             </datalist>
             <p class="nfy-help">{t('The list holds the datapoints the system keeps values of; any other datapoint of the device can be entered and is judged from its next event on.')}</p>
             <label for="r-op">{t('Condition')}</label>
@@ -204,13 +259,28 @@
                 <select class="hmm-select" id="r-op" bind:value={dp.op} data-testid="r-op">
                     {#each OPS as o (o)}<option value={o}>{t('op.' + o)}</option>{/each}
                 </select>
-                <input class="hmm-input" type="text" bind:value={dp.value} disabled={!needsValue} aria-label={t('Value')} data-testid="r-value" />
+                <input class="hmm-input" type="text" bind:value={dp.value} disabled={!takesValue} list="dp-values" placeholder={takesValue && !needsValue ? t('empty: nothing') : ''} aria-label={t('Value')} spellcheck="false" data-testid="r-value" />
+                <datalist id="dp-values">
+                    {#each info?.list ?? [] as name, n (name)}<option value={name}>{n}</option>{/each}
+                </datalist>
             </div>
+            {#if info?.list}
+                <p class="nfy-help" data-testid="r-list-help">{t('A list: {entries}. Compare with an entry\'s name or its number.', {entries: info.list.map((name, n) => `${name} (${n})`).join(', ')})}</p>
+            {:else if takesValue && !needsValue}
+                <p class="nfy-help">{t('An empty value compares with an empty text: "is not" then means that the datapoint says something.')}</p>
+            {/if}
             <label for="r-for">{t('For at least (s)')}</label>
             <input class="hmm-input nfy-narrow" id="r-for" type="number" min="0" max="604800" bind:value={dp.for_s} data-testid="r-for" />
             <p class="nfy-help">{t('0 reports at once; 600 reports a window that has been open for ten minutes.')}</p>
             <label for="r-label">{t('The message says')}</label>
-            <input class="hmm-input" id="r-label" type="text" bind:value={dp.label} maxlength="120" placeholder={t('e.g. open for more than 10 minutes')} data-testid="r-label" />
+            <input class="hmm-input" id="r-label" type="text" bind:value={dp.label} maxlength="300" placeholder={t('e.g. open for more than 10 minutes')} data-testid="r-label" />
+            <p class="nfy-help">
+                {t('A datapoint of the same channel in braces is replaced by its value when the rule fires, a list\'s entry by its name: {example}. Words of your own for values: {mapping}.', {example: '{ALARM_SENSOR}', mapping: '{STATE|0=zu|1=offen}'})}
+                <a href="https://github.com/openccu-lite/lite-addon-notify/blob/main/{i18n.language === 'de' ? 'README.md#der-text-einer-datenpunkt-regel' : 'README.en.md#the-text-of-a-datapoint-rule'}" target="_blank" rel="noreferrer" class="nfy-help-link" aria-label={t('Help: the text of a datapoint rule')} title={t('Help: the text of a datapoint rule')} data-testid="r-label-help">?</a>
+            </p>
+            <label for="r-link">{t('Link in the message')}</label>
+            <input class="hmm-input" id="r-link" type="text" bind:value={dp.link} maxlength="300" placeholder="/addons/…" spellcheck="false" aria-invalid={!linkValid} data-testid="r-link" />
+            <p class="nfy-help" class:nfy-error-inline={!linkValid}>{t('A path of the system\'s page the message leads to, starting with /; empty: the system\'s page. Needs the system\'s address in the settings.')}</p>
         {:else if draft.source === 'inbound'}
             <label for="r-tag">{t('Sender\'s source')}</label>
             <input class="hmm-input" id="r-tag" type="text" bind:value={draft.tag} placeholder={t('empty: every sender')} spellcheck="false" data-testid="r-tag" />
@@ -252,7 +322,7 @@
             <label for="r-body">{t('Body')}</label>
             <textarea class="hmm-input nfy-mono" id="r-body" rows="4" bind:value={draft.body} placeholder={'{{ lines | join("\\n") }}'} spellcheck="false" data-testid="r-body"></textarea>
             <p class="nfy-help">
-                {t('Jinja syntax. Variables: system, kind, rule, resolved, count, headline, lines, items (title, text, line, detail, device, address, rooms, datapoint, value, severity, since, resolved), priority, link, time. An empty field keeps the default.')}
+                {t('Jinja syntax. Variables: system, kind, rule, resolved, count, headline, lines, items (title, text, line, detail, device, address, rooms, datapoint, value, values, severity, since, resolved), priority, link, time. An empty field keeps the default.')}
                 {config.filters.map((f) => f.name).join(', ')}.
             </p>
         {/if}

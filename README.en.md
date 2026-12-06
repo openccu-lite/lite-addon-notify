@@ -71,6 +71,59 @@ matters at once. The daily digest is there, switched off.
 A failed send is tried again after 10 s, 1 min, 5 min and 15 min. The **History** shows the last 200 deliveries with
 the reason of every failure; a channel that keeps failing shows as a notice on the system's Status page.
 
+## Datapoint rules
+
+A datapoint rule reports when a value meets a condition: true or false, equal or not equal to a value, above or below
+a threshold - if you like only after it has been so for a time. You pick the device or channel from the list; every
+datapoint of the system works, those of an interface an addon brings included.
+
+- **Lists by name:** a datapoint that is a list (a state `ARMED_FULL`, an operating mode) appears in the message with
+  its entry's name instead of the number. The condition compares with the name or the number; the form shows the
+  entries.
+- **An empty comparison value:** "is not" with an empty value means: the datapoint holds a text. This way a rule
+  reports as soon as a text datapoint says something.
+- **A link in the message:** a path of the system's page (such as `/addons/alarm/`) the message leads to. It needs the
+  system's address in the settings.
+
+### The text of a datapoint rule
+
+What the message says is yours to set in the field *The message says*. **Other datapoints of the same channel** can
+be put into it:
+
+| In the text | Becomes |
+| --- | --- |
+| `{ALARM_SENSOR}` | the value of the datapoint `ALARM_SENSOR` at the moment the rule fires; for a list, the entry's name |
+| `{ALARM_KIND\|INTRUSION=burglary\|PANIC=panic}` | `burglary` for the value `INTRUSION`, `panic` for `PANIC`, the value itself otherwise |
+| `{STATE\|0=closed\|1=open}` | words of your own for numbers |
+
+So a rule on `ALARM` "is true" with the text `{ALARM_KIND|INTRUSION=Burglary|PANIC=Panic}: {ALARM_SENSOR}` reports
+"Burglary: front door". When an interface changes several datapoints in one go, the rule waits a moment until all of
+them are there. The "resolved" message says the same as the report did, even though the datapoints are empty again by
+then. A datapoint the system knows no value of appears as `?`; the preview shows `‹NAME›` in its place. In templates
+of your own the same values are `items[0].values.NAME`.
+
+### A rule made ready by a link
+
+Another page of the system - an addon, an overview of your own - can **make a datapoint rule ready**: the link opens
+the form filled in, you only choose the channels and save. Nothing is saved before you do.
+
+```
+/addons/notify/#rule-new?interface=Alarm&address=area-haus:1&key=ALARM&op=true&priority=high&resolved=1&name=House%3A%20alarm&label=…&link=%2Faddons%2Falarm%2F
+```
+
+| Parameter | |
+| --- | --- |
+| `interface`, `address`, `key` | the datapoint (required) |
+| `op`, `value` | the condition: `true`, `false`, `eq`, `ne`, `gt`, `ge`, `lt`, `le`; `value` may be empty with `eq` and `ne` |
+| `for_s` | only after that many seconds |
+| `label` | what the message says, with the placeholders above |
+| `link` | a path of the system's page |
+| `name`, `priority` (`low`, `normal`, `high`), `resolved` (`1`/`0`), `batch_s`, `ignore_quiet` | as in the form |
+
+A page that is embedded in the system's interface cannot give Notify's frame a link. It puts the same query (from the
+`?` on) under the key `notify.rule-new` into the `sessionStorage` instead and opens `/nav/notify`; Notify takes it
+when it loads and removes it.
+
 ## Installation
 
 1. Install the package `notify-<arch>-<version>.tar.gz` from the
@@ -124,6 +177,7 @@ shows them again. An uninstall leaves the configuration for a reinstall.
 | ![Channels](docs/screenshots/02-kanaele.png) | ![Rules](docs/screenshots/04-regeln.png) |
 | ![A datapoint rule, dark](docs/screenshots/05-regel-dunkel.png) | ![History, dark](docs/screenshots/06-verlauf-dunkel.png) |
 | ![Settings](docs/screenshots/07-einstellungen.png) | ![Status, dark](docs/screenshots/01-status-dunkel.png) |
+| ![A rule made ready by a link](docs/screenshots/08-regel-vorbereitet.png) | ![A rule made ready by a link, dark](docs/screenshots/08-regel-vorbereitet-dunkel.png) |
 
 ## Development
 
@@ -132,7 +186,7 @@ go test -race ./...                         # the Go tests: every channel agains
 NOTIFY_DOCKER=1 go test -count=1 -run Mosquitto ./internal/channel/   # MQTT against a real Mosquitto in Docker
 (cd ui && npm ci && npm run check && npm test && npm run build)
 (cd ui && npx playwright test)              # the page against the fake system (scripts/dev-serve.sh)
-VERSION=0.1.0 scripts/build.sh              # the packages for aarch64, x86_64 and armv7l
+VERSION=0.2.0 scripts/build.sh              # the packages for aarch64, x86_64 and armv7l
 ```
 
 `scripts/dev-serve.sh` starts the daemon against a small demo system: the page at

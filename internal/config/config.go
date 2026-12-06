@@ -115,7 +115,12 @@ type Datapoint struct {
 	// ForS: the condition must hold that many seconds before the rule fires.
 	ForS int `json:"for_s,omitempty"`
 	// Label is what the message says is the matter ("Fenster offen"); empty: the condition.
+	// {KEY} in it is the value of the datapoint KEY of the same channel when the rule fires,
+	// {KEY|A=x|B=y} says x for the value A and y for B.
 	Label string `json:"label,omitempty"`
+	// Link is a path of the system's page the message links to ("/addons/alarm/"); empty: the
+	// system's page.
+	Link string `json:"link,omitempty"`
 }
 
 // Rule sends the events of one source, filtered, to channels.
@@ -1011,24 +1016,33 @@ func NormalizeRule(in Rule, channels []Channel) (Rule, error) {
 		if d == nil {
 			return in, invalid("datapoint", "a datapoint is needed")
 		}
-		dp := Datapoint{Interface: strings.TrimSpace(d.Interface), Address: strings.TrimSpace(d.Address), Key: strings.TrimSpace(d.Key), Op: d.Op, Value: strings.TrimSpace(d.Value), ForS: d.ForS, Label: strings.TrimSpace(d.Label)}
+		dp := Datapoint{Interface: strings.TrimSpace(d.Interface), Address: strings.TrimSpace(d.Address), Key: strings.TrimSpace(d.Key), Op: d.Op, Value: strings.TrimSpace(d.Value), ForS: d.ForS, Label: strings.TrimSpace(d.Label), Link: strings.TrimSpace(d.Link)}
 		if dp.Interface == "" || dp.Address == "" || dp.Key == "" {
 			return in, invalid("datapoint", "the interface, the address and the datapoint are needed")
 		}
 		if _, err := subset("datapoint.op", []string{dp.Op}, Ops...); err != nil {
 			return in, err
 		}
+		// "is equal to" and "is not equal to" take an empty value: a text datapoint that says
+		// nothing, or something
 		if dp.Op == "true" || dp.Op == "false" {
 			dp.Value = ""
-		} else if dp.Value == "" {
-			return in, invalid("datapoint.value", "a value to compare with is needed")
 		} else if dp.Op != "eq" && dp.Op != "ne" {
+			if dp.Value == "" {
+				return in, invalid("datapoint.value", "a value to compare with is needed")
+			}
 			if _, ok := Number(dp.Value); !ok {
 				return in, invalid("datapoint.value", "%q is not a number", dp.Value)
 			}
 		}
 		if dp.ForS < 0 || dp.ForS > 7*86400 {
 			return in, invalid("datapoint.for_s", "0 to 604800 seconds")
+		}
+		if len(dp.Label) > 300 {
+			return in, invalid("datapoint.label", "at most 300 characters")
+		}
+		if err := checkLink(dp.Link); err != nil {
+			return in, err
 		}
 		out.Datapoint = &dp
 	case SrcSystem:
@@ -1051,6 +1065,18 @@ func NormalizeRule(in Rule, channels []Channel) (Rule, error) {
 		return in, invalid("source", "unknown source %q", in.Source)
 	}
 	return out, nil
+}
+
+// checkLink takes a datapoint rule's link: a path of the system's page, nothing that leads
+// elsewhere.
+func checkLink(l string) error {
+	if l == "" {
+		return nil
+	}
+	if len(l) > 300 || !strings.HasPrefix(l, "/") || strings.HasPrefix(l, "//") || strings.ContainsAny(l, "\\ \t\r\n") {
+		return invalid("datapoint.link", "a path of the system's page is needed, such as /addons/alarm/")
+	}
+	return nil
 }
 
 // Number parses a condition's value as a number; a comma is taken as the decimal sign.

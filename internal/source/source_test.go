@@ -2,8 +2,11 @@ package source
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -60,7 +63,8 @@ func (r *rig) restart() {
 		src, _ = r.src.Export()
 	}
 	tok := addonkit.StaticToken("t")
-	r.eng = engine.New(engine.Options{Config: r.cfg, System: func() string { return "ccu" }, Describe: func(i, a, l string) (string, []string) { return r.src.Describe(i, a, l) }})
+	r.eng = engine.New(engine.Options{Config: r.cfg, System: func() string { return "ccu" }, Describe: func(i, a, l string) (string, []string) { return r.src.Describe(i, a, l) },
+		ValueName: func(i, a, k string, raw json.RawMessage) string { return r.src.ValueName(i, a, k, raw) }})
 	r.src = New(Options{Base: r.web.URL, HTTP: &http.Client{Transport: &addonkit.AuthTransport{Source: tok}}, Lite: litesource.New(r.web.URL, tok), Engine: r.eng, Config: r.cfg, BootID: func() string { return r.boot }})
 	r.eng.Import(eng)
 	r.src.Import(src)
@@ -326,7 +330,7 @@ func TestDatapoints(t *testing.T) {
 func TestDevices(t *testing.T) {
 	r := newRig(t)
 	l, err := r.src.Devices(context.Background(), "en")
-	if err != nil || len(l) != 3 {
+	if err != nil || len(l) != 4 {
 		t.Fatalf("devices: %+v %v", l, err)
 	}
 	if l[0].Name != "Fenster Küche" || l[0].Address != "0000D3C99C6B41:1" || l[0].Rooms[0] != "Kitchen" || l[0].Keys[0].Key != "STATE" {
@@ -335,5 +339,130 @@ func TestDevices(t *testing.T) {
 	// a channel without a name of its own takes the device's
 	if n, rooms := r.src.Describe("HmIP-RF", "0000D3C99C6B41:0", "de"); n != "Fenster Küche:0" || len(rooms) != 1 || rooms[0] != "Küche" {
 		t.Errorf("describe: %q %v", n, rooms)
+	}
+}
+
+// An area of the alarm addon: a rule on ALARM whose text names the kind and the sensor says
+// both, the kind by its list entry's name (or the word the rule gives for it), and says the
+// same when it is over, although the datapoints read "nothing" again by then.
+func TestDatapointsOfOneChange(t *testing.T) {
+	r := newRig(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	wait := func(what string, ok func() bool) {
+		t.Helper()
+		for i := 0; i < 600; i++ {
+			if ok() {
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		t.Fatal(what)
+	}
+	dp := func(key, op, value, label string) *config.Datapoint {
+		return &config.Datapoint{Interface: "Alarm", Address: "area-haus:1", Key: key, Op: op, Value: value, Label: label, Link: "/addons/alarm/"}
+	}
+	r.mu.Lock()
+	r.c.Settings.BaseURL = "https://ccu.example"
+	r.c.Rules = append(r.c.Rules,
+		config.Rule{ID: "alarm", Name: "Alarm", Enabled: true, Source: config.SrcDatapoint, Channels: []string{}, Priority: message.High, Resolved: true,
+			Datapoint: dp("ALARM", "true", "", "{ALARM_KIND|INTRUSION=Einbruch|PANIC=Panik}: {ALARM_SENSOR}")},
+		config.Rule{ID: "panic", Name: "Panic", Enabled: true, Source: config.SrcDatapoint, Channels: []string{}, Priority: message.High,
+			Datapoint: dp("ALARM_KIND", "eq", "PANIC", "")},
+		config.Rule{ID: "sensor", Name: "Sensor", Enabled: true, Source: config.SrcDatapoint, Channels: []string{}, Priority: message.High,
+			Datapoint: dp("ALARM_SENSOR", "ne", "", "")},
+		config.Rule{ID: "armed", Name: "Armed", Enabled: true, Source: config.SrcDatapoint, Channels: []string{}, Priority: message.Normal,
+			Datapoint: dp("STATE", "eq", "3", ""), Title: "{{ items[0].values.STATE }} / {{ items[0].values.ALARM_KIND }}"})
+	r.mu.Unlock()
+	go r.src.datapointLoop(ctx)
+	wait("the stream opens", func() bool { return r.fs.Lite.Streams() == 1 && r.src.States()["datapoints"].Stream })
+	if q := r.fs.Lite.Queries(); !strings.Contains(q[len(q)-1], "ALARM_SENSOR") || !strings.Contains(q[len(q)-1], "ALARM_KIND") {
+		t.Errorf("the stream lacks the datapoints the text names: %v", q)
+	}
+	if n := r.src.ValueName("Alarm", "area-haus:1", "STATE", json.RawMessage("3")); n != "ARMED_FULL" {
+		t.Errorf("STATE 3 is %q", n)
+	}
+	for _, c := range []struct{ key, raw string }{{"STATE", "9"}, {"STATE", "-1"}, {"STATE", "1.5"}, {"STATE", `"x"`}, {"ALARM", "true"}, {"NOPE", "1"}} {
+		if n := r.src.ValueName("Alarm", "area-haus:1", c.key, json.RawMessage(c.raw)); n != "" {
+			t.Errorf("%s %s has the name %q", c.key, c.raw, n)
+		}
+	}
+	if got := r.titles(); got != "" {
+		t.Fatalf("the seed notifies: %s", got)
+	}
+	collect := func(n int) []string {
+		t.Helper()
+		var got []string
+		wait(fmt.Sprintf("%d messages", n), func() bool {
+			// by the clock, as the daemon's loop does: a rule that names other datapoints waits
+			for _, o := range r.eng.Tick(time.Now()) {
+				got = append(got, o.Rule.ID+": "+o.Message.Title+" -> "+o.Message.Link)
+			}
+			return len(got) >= n
+		})
+		sort.Strings(got)
+		return got
+	}
+	// armed: the list entry by its name, in the default text and in a template
+	r.fs.Lite.PushEvent("Alarm", "area-haus:1", "STATE", 3)
+	if got := collect(1); got[0] != "armed: ARMED_FULL / NONE -> https://ccu.example/addons/alarm/" {
+		t.Errorf("armed: %v", got)
+	}
+	// an alarm: ALARM first, what it is about after it - the message waits for them
+	r.fs.Lite.PushEvent("Alarm", "area-haus:1", "ALARM", true)
+	r.fs.Lite.PushEvent("Alarm", "area-haus:1", "ALARM_KIND", 1)
+	r.fs.Lite.PushEvent("Alarm", "area-haus:1", "ALARM_SENSOR", "Haustür")
+	got := collect(2)
+	if got[0] != "alarm: Haus: Einbruch: Haustür -> https://ccu.example/addons/alarm/" || got[1] != "sensor: Haus: ALARM_SENSOR = Haustür -> https://ccu.example/addons/alarm/" {
+		t.Errorf("alarm: %v", got)
+	}
+	// acknowledged: the datapoints say nothing again, the message says what was over
+	r.fs.Lite.PushEvent("Alarm", "area-haus:1", "ALARM_KIND", 0)
+	r.fs.Lite.PushEvent("Alarm", "area-haus:1", "ALARM_SENSOR", "")
+	r.fs.Lite.PushEvent("Alarm", "area-haus:1", "ALARM", false)
+	if got := collect(1); got[0] != "alarm: Resolved: Haus: Einbruch: Haustür -> https://ccu.example/addons/alarm/" {
+		t.Errorf("over: %v", got)
+	}
+	// a comparison with a list entry's name; a kind the rule's text has no word for is its name
+	r.fs.Lite.PushEvent("Alarm", "area-haus:1", "ALARM_KIND", 3)
+	r.fs.Lite.PushEvent("Alarm", "area-haus:1", "ALARM", true)
+	got = collect(2)
+	if got[0] != "alarm: Haus: Panik: -> https://ccu.example/addons/alarm/" || got[1] != "panic: Haus: ALARM_KIND = PANIC -> https://ccu.example/addons/alarm/" {
+		t.Errorf("panic: %q", got)
+	}
+	// the form's list of a channel's datapoints: what can be read, lists with their entries
+	l, err := r.src.Datapoints(ctx, "Alarm", "area-haus:1")
+	if err != nil || len(l) != 4 || l[1].Key != "ALARM_KIND" || l[1].Type != "ENUM" || len(l[1].List) != 5 || l[2].Key != "ALARM_SENSOR" || l[2].List != nil {
+		t.Errorf("datapoints: %+v %v", l, err)
+	}
+	if l, err := r.src.Datapoints(ctx, "Alarm", "nope:1"); err != nil || len(l) != 0 {
+		t.Errorf("an unknown channel: %+v %v", l, err)
+	}
+}
+
+// An interface that is not up when the rules are read is asked for its descriptions again.
+func TestDescriptionsLater(t *testing.T) {
+	r := newRig(t)
+	wanted := map[string]bool{"Alarm|area-haus:1|STATE": true, "Alarm|area-new:1|STATE": true, "Nope|x:1|STATE": true}
+	if r.src.describe(context.Background(), wanted) {
+		t.Fatal("complete although a channel is unknown")
+	}
+	if n := r.src.ValueName("Alarm", "area-haus:1", "STATE", json.RawMessage("1")); n != "ARMING" {
+		t.Errorf("the known channel: %q", n)
+	}
+	// the interface goes away: what was known stays known
+	keep := r.fs.Lite.Devices
+	r.fs.Lite.Devices = nil
+	if r.src.describe(context.Background(), wanted) {
+		t.Fatal("complete without the interface")
+	}
+	if n := r.src.ValueName("Alarm", "area-haus:1", "STATE", json.RawMessage("1")); n != "ARMING" {
+		t.Errorf("forgotten: %q", n)
+	}
+	r.fs.Lite.Devices = keep
+	delete(wanted, "Alarm|area-new:1|STATE")
+	delete(wanted, "Nope|x:1|STATE")
+	if !r.src.describe(context.Background(), wanted) {
+		t.Fatal("not complete")
 	}
 }

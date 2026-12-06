@@ -40,7 +40,19 @@ export interface Datapoint {
     op: string;
     value?: string;
     for_s?: number;
+    /** what the message says; {KEY} is another datapoint of the channel, {KEY|A=x|B=y} with words for its values */
     label?: string;
+    /** a path of the system's page the message links to */
+    link?: string;
+}
+
+/** one datapoint of a channel as its description names it (GET datapoints) */
+export interface DatapointInfo {
+    key: string;
+    type: string;
+    unit?: string;
+    /** a list datapoint's entries: the value is the entry's number */
+    list?: string[];
 }
 
 export interface Rule {
@@ -319,7 +331,7 @@ export function emptyRule(source: Source): Rule {
         case 'service':
             return {...r, batch_s: 60, hold_s: 120, kinds: ['unreach', 'fault', 'lowbat', 'other']};
         case 'datapoint':
-            return {...r, datapoint: {interface: '', address: '', key: '', op: 'true', value: '', for_s: 0, label: ''}};
+            return {...r, datapoint: {interface: '', address: '', key: '', op: 'true', value: '', for_s: 0, label: '', link: ''}};
         case 'system':
             return {...r, kinds: ['update-available', 'update-installed', 'backup-failed']};
         case 'inbound':
@@ -327,6 +339,70 @@ export function emptyRule(source: Source): Rule {
         case 'digest':
             return {...r, resolved: false, priority: 'low', time: '08:00', only_open: false};
     }
+}
+
+/** The name of the hand-over in the session storage: a page inside the system's shell puts a prefilled rule's query there and opens Notify. */
+export const RULE_HANDOVER = 'notify.rule-new';
+
+/**
+ * A datapoint rule prefilled from a link another page made: `#rule-new?interface=…&address=…&key=…`
+ * with `op`, `value`, `for_s`, `label`, `link`, `name`, `priority`, `resolved`, `batch_s` and
+ * `ignore_quiet` as the rule has them. Takes the hash (or the bare query); undefined when it is
+ * not such a link or lacks the datapoint. Nothing is saved by it: the form opens with it, the
+ * channels are the user's choice.
+ */
+export function ruleFromLink(link: string): Rule | undefined {
+    let q = link.replace(/^#/, '');
+    if (q.startsWith('rule-new')) q = q.slice('rule-new'.length);
+    else if (link.startsWith('#')) return undefined;
+    if (!q.startsWith('?')) return undefined;
+    const p = new URLSearchParams(q.slice(1));
+    const text = (name: string, max: number) => (p.get(name) ?? '').trim().slice(0, max);
+    const flag = (name: string, fallback: boolean) => (p.has(name) ? ['1', 'true', 'yes'].includes(p.get(name)!.toLowerCase()) : fallback);
+    const count = (name: string, max: number) => {
+        const n = Math.floor(Number(p.get(name)));
+        return Number.isFinite(n) && n > 0 ? Math.min(n, max) : 0;
+    };
+    const iface = text('interface', 64);
+    const address = text('address', 64);
+    const key = text('key', 64);
+    if (iface === '' || address === '' || key === '') return undefined;
+    const r = emptyRule('datapoint');
+    const op = text('op', 8);
+    const priority = text('priority', 8) as Priority;
+    const linkTo = text('link', 300);
+    const momentary = op === 'true' || op === 'false' || !OPS.includes(op);
+    r.name = text('name', 64);
+    r.priority = PRIORITIES.includes(priority) ? priority : 'normal';
+    r.resolved = flag('resolved', true);
+    r.ignore_quiet = flag('ignore_quiet', false);
+    r.batch_s = count('batch_s', 3600);
+    r.datapoint = {
+        interface: iface,
+        address,
+        key,
+        op: OPS.includes(op) ? op : 'true',
+        value: momentary ? '' : text('value', 120),
+        for_s: count('for_s', 604800),
+        label: text('label', 300),
+        // only a path of the system's page: a link that leads elsewhere is dropped
+        link: /^\/(?!\/)[^\s\\]*$/.test(linkTo) ? linkTo : '',
+    };
+    return r;
+}
+
+/** whether two rules watch the same datapoint with the same condition */
+export function sameCondition(a: Rule, b: Rule): boolean {
+    const x = a.datapoint;
+    const y = b.datapoint;
+    if (a.source !== 'datapoint' || b.source !== 'datapoint' || !x || !y) return false;
+    return x.interface === y.interface && x.address === y.address && x.key === y.key && x.op === y.op && (x.value ?? '') === (y.value ?? '') && (x.for_s ?? 0) === (y.for_s ?? 0);
+}
+
+/** a datapoint's value as the form's list of datapoints shows it: a list's entry by its name */
+export function valueName(info: DatapointInfo | undefined, value: unknown): string {
+    if (info?.list && typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < info.list.length) return `${info.list[value]} (${value})`;
+    return String(value ?? '');
 }
 
 /** the port a channel uses when the field is empty */
@@ -389,7 +465,7 @@ export function ruleFilter(r: Rule, t: (key: string, params?: Record<string, str
         case 'datapoint': {
             const d = r.datapoint;
             if (!d) return '';
-            const cond = d.op === 'true' || d.op === 'false' ? t('op.' + d.op) : `${t('op.' + d.op)} ${d.value ?? ''}`;
+            const cond = d.op === 'true' || d.op === 'false' ? t('op.' + d.op) : `${t('op.' + d.op)} ${(d.value ?? '') === '' ? t('nothing (empty)') : d.value}`;
             return `${d.address} ${d.key} ${cond}` + (d.for_s ? ' · ' + t('for {time}', {time: seconds(d.for_s)}) : '');
         }
         case 'inbound':

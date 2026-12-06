@@ -77,6 +77,12 @@ type dpState struct {
 	Since time.Time       `json:"since,omitzero"`
 	Fired bool            `json:"fired,omitempty"`
 	Value json.RawMessage `json:"value,omitempty"`
+	// Extra holds the values of the other datapoints the rule's texts name; Shown what the
+	// message said of all of them when the rule fired.
+	Extra map[string]json.RawMessage `json:"extra,omitempty"`
+	Shown map[string]string          `json:"shown,omitempty"`
+	// seen is when the rule last took a value (not kept across a restart).
+	seen time.Time
 }
 
 // state is what the engine keeps across restarts.
@@ -105,7 +111,10 @@ type Options struct {
 	Open func(lang string) Open
 	// Describe answers a channel's or device's name and rooms; nil: the address.
 	Describe func(iface, address, lang string) (name string, rooms []string)
-	Log      func(format string, args ...any)
+	// ValueName answers the name of a list datapoint's value (its VALUE_LIST entry), "" for a
+	// datapoint that is no list or that nothing is known of; nil: values are said as they are.
+	ValueName func(iface, address, key string, raw json.RawMessage) string
+	Log       func(format string, args ...any)
 }
 
 // Engine is the rule engine.
@@ -383,8 +392,9 @@ func (e *Engine) Tick(now time.Time) []Outgoing {
 			e.dirty = true
 			continue
 		}
-		if r.Enabled && !st.Since.IsZero() && !st.Fired && !now.Before(st.Since.Add(time.Duration(r.Datapoint.ForS)*time.Second)) {
+		if r.Enabled && !st.Since.IsZero() && !st.Fired && !now.Before(fireAt(r, st)) {
 			st.Fired = true
+			st.Shown = e.shown(r, st)
 			e.dirty = true
 			e.handle(e.dpEvent(r, st, false, now, c), now, c)
 		}
@@ -536,7 +546,7 @@ func (e *Engine) Next(now time.Time) time.Time {
 			}
 		case config.SrcDatapoint:
 			if st := e.st.Datapoints[r.ID]; st != nil && r.Datapoint != nil && !st.Since.IsZero() && !st.Fired {
-				take(st.Since.Add(time.Duration(r.Datapoint.ForS) * time.Second))
+				take(fireAt(r, st))
 			}
 		}
 	}
@@ -751,10 +761,16 @@ func (e *Engine) Sample(r config.Rule, now time.Time) message.Message {
 					st.Value, _ = json.Marshal(f)
 				} else if d.Op == "eq" {
 					st.Value, _ = json.Marshal(d.Value)
+				} else if d.Op == "ne" {
+					st.Value = json.RawMessage(`"…"`)
 				}
 			}
-		}
-		if r.Datapoint != nil {
+			// the other datapoints the text names have no sample value: the preview shows where
+			// they go
+			st.Shown = map[string]string{d.Key: valueText(st.Value)}
+			for _, k := range Refs(r) {
+				st.Shown[k] = "‹" + k + "›"
+			}
 			events = []Event{e.dpEvent(r, st, false, now, c)}
 		}
 	case config.SrcSystem:

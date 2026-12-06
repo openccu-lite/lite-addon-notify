@@ -251,8 +251,25 @@ func TestStatusHistoryDevices(t *testing.T) {
 	}
 	s, raw := r.raw("GET", "/addons/notify/api/v1/devices", nil, nil)
 	var devs []map[string]any
-	if json.Unmarshal(raw, &devs) != nil || s != 200 || len(devs) != 3 || devs[0]["name"] != "Fenster Küche" {
+	if json.Unmarshal(raw, &devs) != nil || s != 200 || len(devs) != 4 || devs[0]["name"] != "Fenster Küche" {
 		t.Errorf("devices: %d %s", s, raw)
+	}
+	// a channel's datapoints as its description names them, lists with their entries
+	s, raw = r.raw("GET", "/addons/notify/api/v1/datapoints?interface=Alarm&address=area-haus:1", nil, nil)
+	var dps []map[string]any
+	if json.Unmarshal(raw, &dps) != nil || s != 200 || len(dps) != 4 || dps[1]["key"] != "ALARM_KIND" || dps[1]["list"].([]any)[3] != "PANIC" {
+		t.Errorf("datapoints: %d %s", s, raw)
+	}
+	if s, raw := r.raw("GET", "/addons/notify/api/v1/datapoints?interface=Alarm&address=nope:1", nil, nil); s != 200 || strings.TrimSpace(string(raw)) != "[]" {
+		t.Errorf("datapoints of an unknown channel: %d %s", s, raw)
+	}
+	if s, _ := r.raw("GET", "/addons/notify/api/v1/datapoints?interface=Alarm", nil, nil); s != 400 {
+		t.Errorf("datapoints without an address: %d", s)
+	}
+	// a datapoint rule's preview shows where the other datapoints go
+	if s, out := r.call("POST", "rules/preview", map[string]any{"name": "Alarm", "source": "datapoint", "enabled": true, "channels": []string{}, "priority": "high",
+		"datapoint": map[string]any{"interface": "Alarm", "address": "area-haus:1", "key": "ALARM_SENSOR", "op": "ne", "value": "", "label": "{ALARM_KIND}: {ALARM_SENSOR}", "link": "/addons/alarm/"}}); s != 200 || out["title"] != "area-haus:1: ‹ALARM_KIND›: …" {
+		t.Errorf("preview of a datapoint rule: %d %v", s, out)
 	}
 	// settings
 	if s, out := r.call("PUT", "settings", map[string]any{"language": "en", "quiet": map[string]any{"enabled": true, "from": "00:00", "to": "23:59"}, "repeat_min": 5}); s != 200 || out["settings"].(map[string]any)["language"] != "en" {

@@ -33,6 +33,7 @@ keeps the stored one; `clear: ["password"]` removes one.
 | `GET status` | `{now, sources: {warnings, service, system, datapoints: {ok, at, error?, open, watching, stream}}, open: {warnings, service, datapoints}, channels: {<id>: {queued, sent, failed, last_ok?, last_error?, last_step?, last_error_at?, failing, held}}, pending, quiet_until?}` |
 | `GET history` | The last 200 deliveries, newest first: `[{time, message, channel, channel_name, channel_type, rule?, rule_name?, kind, title, body?, result, attempt?, step?, error?}]`; `result` is `sent`, `failed` (another attempt follows), `gave-up`, `limited` (the rate limit) or `dropped` |
 | `DELETE history` | Empties the history |
+| `GET datapoints` | `?interface=…&address=…`: what a channel's description says of its datapoints that can be read or report events, for the rule's form: `[{key, type, unit, list}]`; `list` holds a list datapoint's entries (the value is the entry's number) |
 | `GET devices` | The devices and channels with the datapoints the system holds values of, for the datapoint rule's picker: `[{interface, address, name, rooms, keys: [{key, value}]}]` |
 
 ### A channel's fields
@@ -59,7 +60,7 @@ keeps the stored one; `clear: ["password"]` removes one.
 | --- | --- |
 | `warning` | `severities` (`error`, `warning`, `info`), `exclude_ids` |
 | `service` | `kinds` (`unreach`, `fault`, `lowbat`, `other`, `config`, `update`, `sticky`), `exclude` (device addresses), `hold_s` |
-| `datapoint` | `datapoint: {interface, address, key, op, value, for_s, label}`; `op` is `true`, `false`, `eq`, `ne`, `gt`, `ge`, `lt`, `le` |
+| `datapoint` | `datapoint: {interface, address, key, op, value, for_s, label, link}`; `op` is `true`, `false`, `eq`, `ne`, `gt`, `ge`, `lt`, `le`. `value` may be empty with `eq` and `ne` (a text that says nothing), and may be a list entry's name. `label` is what the message says: `{KEY}` in it is the value of the datapoint `KEY` of the same channel when the rule fires (a list's entry by its name), `{KEY\|A=x\|B=y}` says `x` for the value `A` and `y` for `B`. `link` is a path of the system's page (it starts with one `/`) the message links to |
 | `system` | `kinds` (`update-available`, `update-installed`, `backup-done`, `backup-failed`, `reboot`) |
 | `inbound` | `tag` (the sender's `source`; empty matches all) |
 | `digest` | `time` (`HH:MM`), `only_open` |
@@ -82,8 +83,32 @@ What a webhook without a body template and an MQTT channel without a payload tem
             "rooms": ["Bad"], "datapoint": "UNREACH", "value": true, "since": "2026-11-21T14:03:02+01:00"}]}
 ```
 
+An item of a datapoint rule also has `values`: the datapoints the message says, as texts by their names - the rule's
+own and the others of its channel that its `label` or its templates (`items[0].values.KEY`) name; a list's entry by
+its name. `link` is the system's address from the settings with the item's path (a warning's own, a datapoint rule's
+`link`).
+
 A template's variables: `system`, `kind`, `rule` (the rule's name), `resolved`, `count`, `headline` (the default title),
 `title`, `body`, `lines` (one ready-made line per item), `items` (as above), `priority`, `link`, `time`.
+
+## A rule made ready by a link
+
+Another page of the system opens the page with a datapoint rule's form filled in; the user chooses the channels and
+saves. Nothing is saved by the link.
+
+```
+/addons/notify/#rule-new?interface=Alarm&address=area-haus:1&key=ALARM&op=true&priority=high&resolved=1&name=…&label=…&link=%2Faddons%2Falarm%2F
+```
+
+- `interface`, `address`, `key` are needed; `op` (default `true`), `value`, `for_s`, `label`, `link`, `name`,
+  `priority`, `resolved` (`1`/`0`, default `1`), `batch_s` and `ignore_quiet` are the rule's fields. What a rule cannot
+  have is dropped (an unknown `op` or `priority`, a `link` that is not a path of the system's page).
+- The page takes the link when it loads and when the hash changes, and removes it from its address.
+- **From inside the system's shell**, where a page cannot give Notify's frame a hash: put the query (from the `?` on)
+  into the `sessionStorage` under `notify.rule-new` and open `/nav/notify` in the top window. The page takes it when
+  it loads and removes it. The session storage is shared by the pages of one origin in one tab, so nothing leaves the
+  browser.
+- A rule with the same datapoint and condition that already exists is named in the form.
 
 ## The inbound webhook
 

@@ -174,6 +174,11 @@ func TestRules(t *testing.T) {
 		{Rule{Name: "x", Source: SrcDatapoint, Datapoint: &Datapoint{Interface: "i", Address: "a", Key: "k", Op: "gt"}}, "datapoint.value"},
 		{Rule{Name: "x", Source: SrcDatapoint, Datapoint: &Datapoint{Interface: "i", Address: "a", Key: "k", Op: "gt", Value: "warm"}}, "datapoint.value"},
 		{Rule{Name: "x", Source: SrcDatapoint, Datapoint: &Datapoint{Interface: "i", Address: "a", Key: "k", Op: "like"}}, "datapoint.op"},
+		{Rule{Name: "x", Source: SrcDatapoint, Datapoint: &Datapoint{Interface: "i", Address: "a", Key: "k", Op: "true", Label: strings.Repeat("x", 301)}}, "datapoint.label"},
+		{Rule{Name: "x", Source: SrcDatapoint, Datapoint: &Datapoint{Interface: "i", Address: "a", Key: "k", Op: "true", Link: "https://elsewhere.example/"}}, "datapoint.link"},
+		{Rule{Name: "x", Source: SrcDatapoint, Datapoint: &Datapoint{Interface: "i", Address: "a", Key: "k", Op: "true", Link: "//elsewhere.example/"}}, "datapoint.link"},
+		{Rule{Name: "x", Source: SrcDatapoint, Datapoint: &Datapoint{Interface: "i", Address: "a", Key: "k", Op: "true", Link: "/a b"}}, "datapoint.link"},
+		{Rule{Name: "x", Source: SrcDatapoint, Datapoint: &Datapoint{Interface: "i", Address: "a", Key: "k", Op: "true", Link: "/" + strings.Repeat("x", 300)}}, "datapoint.link"},
 		{Rule{Name: "x", Source: SrcSystem}, "kinds"},
 		{Rule{Name: "x", Source: SrcDigest, Time: "8"}, "time"},
 	}
@@ -190,6 +195,10 @@ func TestRules(t *testing.T) {
 	}
 	if r.ID != "fenster-kueche-offen" || r.Priority != "normal" || len(r.Channels) != 1 || r.Datapoint.Value != "" || r.Severities != nil {
 		t.Errorf("rule: %+v", r)
+	}
+	// "is not equal to nothing": an empty value to compare a text with; a link into the system's page
+	if r, err := s.PutRule(Rule{Name: "Alarm", Source: SrcDatapoint, Datapoint: &Datapoint{Interface: "Alarm", Address: "area-haus:1", Key: "ALARM_SENSOR", Op: "ne", Value: " ", Label: " {ALARM_KIND}: {ALARM_SENSOR} ", Link: " /addons/alarm/#areas "}}); err != nil || r.Datapoint.Value != "" || r.Datapoint.Label != "{ALARM_KIND}: {ALARM_SENSOR}" || r.Datapoint.Link != "/addons/alarm/#areas" {
+		t.Errorf("an empty value: %+v %v", r.Datapoint, err)
 	}
 	// a second one of the same name gets its own id
 	r2, _ := s.PutRule(Rule{Name: "Fenster Küche offen", Source: SrcInbound})

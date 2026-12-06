@@ -229,6 +229,134 @@ test('the settings: quiet hours, and the inbound webhook end to end', async ({pa
     await expect(page.getByTestId('quiet')).toBeVisible();
 });
 
+// What the alarm addon's "set up in Notify" buttons use: a link that opens the rule's form
+// filled in, so that only the channels are left to choose; a text that says a second and a
+// third datapoint of the same change; a link into the system's page.
+const ALARM_RULE = new URLSearchParams({
+    interface: 'Alarm',
+    address: 'area-haus:1',
+    key: 'ALARM',
+    op: 'true',
+    label: '{ALARM_KIND|INTRUSION=Einbruch|PANIC=Panik}: {ALARM_SENSOR}',
+    link: '/addons/alarm/',
+    name: 'Alarm im Haus',
+    priority: 'high',
+    resolved: '1',
+}).toString();
+
+test('a rule made ready by a link: the channels are chosen, and the message says kind and sensor', async ({page}) => {
+    // the settings as a German user's: no quiet hours, no system name before the title, the
+    // system's address for the link
+    const cfg = (await (await page.request.get(`${DAEMON}/addons/notify/api/v1/config`)).json()) as {settings: {quiet: Record<string, unknown>}};
+    const put = await page.request.put(`${DAEMON}/addons/notify/api/v1/settings`, {
+        headers: {'X-CCU-Addon-Request': '1', Origin: DAEMON},
+        data: {...cfg.settings, language: 'de', title_prefix: false, base_url: 'https://ccu.example', quiet: {...cfg.settings.quiet, enabled: false}},
+    });
+    expect(put.ok()).toBeTruthy();
+    await page.goto('./#rule-new?' + ALARM_RULE);
+    await expect(page.getByTestId('rule-dialog')).toBeVisible();
+    await expect(page.getByTestId('r-prefilled')).toContainText('made ready by another page');
+    await expect(page.getByTestId('r-prefilled-no-channel')).toHaveCount(0);
+    await expect(page.getByTestId('r-twin')).toHaveCount(0);
+    // the link is taken once: a reload does not open the form again
+    expect(page.url()).not.toContain('rule-new');
+    await expect(page.getByTestId('r-name')).toHaveValue('Alarm im Haus');
+    await expect(page.getByTestId('r-device')).toHaveValue('Alarm|area-haus:1');
+    await expect(page.getByTestId('r-iface')).toHaveValue('Alarm');
+    await expect(page.getByTestId('r-address')).toHaveValue('area-haus:1');
+    await expect(page.getByTestId('r-key')).toHaveValue('ALARM');
+    await expect(page.getByTestId('r-op')).toHaveValue('true');
+    await expect(page.getByTestId('r-label')).toHaveValue('{ALARM_KIND|INTRUSION=Einbruch|PANIC=Panik}: {ALARM_SENSOR}');
+    await expect(page.getByTestId('r-link')).toHaveValue('/addons/alarm/');
+    await expect(page.getByTestId('r-priority')).toHaveValue('high');
+    await expect(page.getByTestId('r-resolved')).toBeChecked();
+    await expect(page.getByTestId('r-all-channels')).toBeChecked();
+    // the preview shows where the other datapoints go
+    await expect(page.getByTestId('r-preview-title')).toHaveText('Haus: ‹ALARM_KIND›: ‹ALARM_SENSOR›');
+    await expect(page.getByTestId('r-label-help')).toHaveAttribute('href', /README\.en\.md#the-text-of-a-datapoint-rule$/);
+    // a link that leads out of the system is not taken
+    await page.getByTestId('r-link').fill('https://elsewhere.example/');
+    await expect(page.getByTestId('r-save')).toBeDisabled();
+    await page.getByTestId('r-link').fill('/addons/alarm/');
+    // the one thing left to do: the channels
+    await page.getByTestId('r-all-channels').uncheck();
+    await expect(page.getByTestId('r-save')).toBeDisabled();
+    await page.getByTestId('r-channel-sink').check();
+    await page.getByTestId('r-save').click();
+    await expect(page.getByTestId('rule-alarm-im-haus')).toContainText('area-haus:1 ALARM is true');
+    await expect(page.getByTestId('rule-alarm-im-haus')).toContainText('Sink');
+    await page.reload();
+    await expect(page.getByRole('tab', {name: /Status/})).toBeVisible();
+    await expect(page.getByTestId('rule-dialog')).toBeHidden();
+    // the alarm: its datapoints change one after the other, the message says all of them
+    const event = (key: string, value: unknown) => page.request.post(`${FAKE}/dev/event`, {data: {interface: 'Alarm', address: 'area-haus:1', key, value}});
+    await event('ALARM', true);
+    await event('ALARM_KIND', 1);
+    await event('ALARM_SENSOR', 'Haustür');
+    await expect.poll(async () => titles(page, '/sink/hook'), {timeout: 15_000}).toContain('Haus: Einbruch: Haustür');
+    const sent = (await sink(page)).filter((r) => r.path === '/sink/hook').map((r) => JSON.parse(r.body) as {title: string; link: string; priority: string; items: {values: Record<string, string>}[]});
+    const alarm = sent.find((m) => m.title === 'Haus: Einbruch: Haustür')!;
+    expect(alarm.link).toBe('https://ccu.example/addons/alarm/');
+    expect(alarm.priority).toBe('high');
+    expect(alarm.items[0]!.values).toEqual({ALARM: 'true', ALARM_KIND: 'INTRUSION', ALARM_SENSOR: 'Haustür'});
+    // acknowledged: the datapoints say nothing again, the message says what is over
+    await event('ALARM_KIND', 0);
+    await event('ALARM_SENSOR', '');
+    await event('ALARM', false);
+    await expect.poll(async () => titles(page, '/sink/hook'), {timeout: 15_000}).toContain('Behoben: Haus: Einbruch: Haustür');
+});
+
+test('the hand-over inside the shell, an empty comparison value, a list entry by its name', async ({page}) => {
+    // a page inside the system's shell cannot give this frame a hash: it leaves the query in the
+    // session storage and opens Notify
+    await page.goto('./');
+    await page.evaluate(() => sessionStorage.setItem('notify.rule-new', '?interface=Alarm&address=area-haus:1&key=ALARM_SENSOR&op=ne&value=&name=Melder'));
+    await page.reload();
+    await expect(page.getByTestId('r-prefilled')).toBeVisible();
+    await expect(page.getByTestId('r-name')).toHaveValue('Melder');
+    await expect(page.getByTestId('r-op')).toHaveValue('ne');
+    await expect(page.getByTestId('r-value')).toHaveValue('');
+    await expect(page.getByTestId('r-value')).toBeEnabled();
+    // "is not (nothing)": the form takes the empty value
+    await expect(page.getByTestId('r-save')).toBeEnabled();
+    await expect(page.getByTestId('r-preview-title')).toHaveText('Haus: ALARM_SENSOR = …');
+    expect(await page.evaluate(() => sessionStorage.getItem('notify.rule-new'))).toBeNull();
+    // the browser tells a dialog's end a moment after it closed; the next link waits for that
+    const closed = page.evaluate(() => new Promise<void>((done) => document.querySelector('[data-testid=rule-dialog]')!.addEventListener('close', () => done(), {once: true})));
+    await page.getByRole('button', {name: 'Cancel'}).click();
+    await expect(page.getByTestId('rule-dialog')).toBeHidden();
+    await closed;
+    // a second link while the page is open; the rule of the test before has the same condition
+    await page.evaluate((q) => (location.hash = '#rule-new?' + q), ALARM_RULE);
+    await expect(page.getByTestId('r-twin')).toContainText('Alarm im Haus');
+    await page.getByRole('button', {name: 'Cancel'}).click();
+    // by hand: a list datapoint shows its entries, and the condition takes an entry's name
+    await page.getByTestId('rule-add').click();
+    await page.getByTestId('source-datapoint').click();
+    await expect(page.getByTestId('r-prefilled')).toHaveCount(0);
+    await page.getByTestId('r-name').fill('Scharf');
+    await page.getByTestId('r-device').selectOption({label: 'Haus · area-haus:1'});
+    await page.getByTestId('r-key').fill('STATE');
+    await page.getByTestId('r-op').selectOption('eq');
+    await expect(page.getByTestId('r-list-help')).toContainText('ARMED_FULL (3)');
+    await page.getByTestId('r-value').fill('ARMED_FULL');
+    await page.getByTestId('r-resolved').uncheck();
+    await page.getByTestId('r-save').click();
+    await expect(page.getByTestId('rule-scharf')).toContainText('area-haus:1 STATE equals ARMED_FULL');
+    await page.request.post(`${FAKE}/dev/event`, {data: {interface: 'Alarm', address: 'area-haus:1', key: 'STATE', value: 3}});
+    await expect.poll(async () => titles(page, '/sink/hook'), {timeout: 15_000}).toContain('Haus: STATE = ARMED_FULL');
+    // an empty value is shown as what it is in the list
+    await page.getByTestId('rule-add').click();
+    await page.getByTestId('source-datapoint').click();
+    await page.getByTestId('r-name').fill('Melder');
+    await page.getByTestId('r-iface').fill('Alarm');
+    await page.getByTestId('r-address').fill('area-haus:1');
+    await page.getByTestId('r-key').fill('ALARM_SENSOR');
+    await page.getByTestId('r-op').selectOption('ne');
+    await page.getByTestId('r-save').click();
+    await expect(page.getByTestId('rule-melder')).toContainText('area-haus:1 ALARM_SENSOR is not nothing (empty)');
+});
+
 test('removing the channel asks first and switches nothing on by itself', async ({page}) => {
     await page.goto('./');
     await tab(page, /Channels/);

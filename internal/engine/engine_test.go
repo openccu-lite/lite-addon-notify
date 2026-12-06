@@ -339,6 +339,8 @@ func TestEval(t *testing.T) {
 		{"lt", "5", "4.9", true, true}, {"le", "5", "5", true, true}, {"lt", "5", `"x"`, false, false},
 		{"eq", "2", "2", true, true}, {"ne", "2", "2", false, true}, {"eq", "true", "true", true, true}, {"eq", "false", "true", false, true},
 		{"eq", "OPEN", `"OPEN"`, true, true}, {"ne", "OPEN", `"CLOSED"`, true, true}, {"eq", "OPEN", "3", false, false},
+		// an empty value: a text that says nothing, or something; a number is not judged
+		{"eq", "", `""`, true, true}, {"ne", "", `""`, false, true}, {"ne", "", `"Haustür"`, true, true}, {"eq", "", `"Haustür"`, false, true}, {"ne", "", "3", false, false},
 	}
 	for _, tt := range tests {
 		truth, ok := Eval(&config.Datapoint{Op: tt.op, Value: tt.value}, json.RawMessage(tt.raw))
@@ -422,5 +424,171 @@ func TestSample(t *testing.T) {
 		if m.Title == "" || m.Kind != src {
 			t.Errorf("%s: %+v", src, m)
 		}
+	}
+}
+
+func TestRefsAndExpand(t *testing.T) {
+	dp := func(label string) *config.Datapoint { return &config.Datapoint{Key: "ALARM", Label: label} }
+	tests := []struct {
+		r    config.Rule
+		want string
+	}{
+		{config.Rule{Datapoint: dp("open")}, ""},
+		{config.Rule{Datapoint: dp("{ALARM}")}, ""},
+		{config.Rule{Datapoint: dp("{ALARM_KIND}: {ALARM_SENSOR} ({ALARM_KIND|PANIC=Panik})")}, "ALARM_KIND,ALARM_SENSOR"},
+		{config.Rule{Datapoint: dp("{lower} {} { STATE } {9A}")}, ""},
+		{config.Rule{Datapoint: dp("x"), Title: "{{ items[0].values.STATE }}", Body: "{{ items[0].values.ALARM }} {{ items[0].values.LEVEL_2 }} values.lower"}, "LEVEL_2,STATE"},
+		{config.Rule{}, ""},
+	}
+	for _, tt := range tests {
+		if got := strings.Join(Refs(tt.r), ","); got != tt.want {
+			t.Errorf("%+v: %q, want %q", tt.r.Datapoint, got, tt.want)
+		}
+	}
+	many := ""
+	for i := 0; i < MaxRefs+5; i++ {
+		many += "{K" + string(rune('A'+i)) + "}"
+	}
+	if n := len(Refs(config.Rule{Datapoint: dp(many)})); n != MaxRefs {
+		t.Errorf("%d datapoints named, the limit is %d", n, MaxRefs)
+	}
+	values := map[string]string{"KIND": "PANIC", "SENSOR": "Haustür", "N": "3", "EMPTY": ""}
+	for text, want := range map[string]string{
+		"plain":                                 "plain",
+		"{KIND}: {SENSOR}":                      "PANIC: Haustür",
+		"{KIND|INTRUSION=Einbruch|PANIC=Panik}": "Panik",
+		"{KIND|INTRUSION=Einbruch}":             "PANIC",
+		"{N|3=drei| 4 = vier }{N|4=vier}":       "drei3",
+		"{EMPTY|=nichts}, {EMPTY}.":             "nichts, .",
+		"{NOPE} {NOPE|A=b}":                     "? ?",
+		"{kind} {KIND":                          "{kind} {KIND",
+	} {
+		if got := Expand(text, values); got != want {
+			t.Errorf("%q: %q, want %q", text, got, want)
+		}
+	}
+}
+
+// A rule whose text names other datapoints: it waits for them, says a list's entry by name,
+// remembers what it said for "resolved" and the open list, and keeps that across a restart.
+func TestDatapointRuleNamesOthers(t *testing.T) {
+	r := config.Rule{ID: "alarm", Name: "Alarm", Enabled: true, Source: config.SrcDatapoint, Channels: []string{}, Priority: message.High, Resolved: true,
+		Datapoint: &config.Datapoint{Interface: "Alarm", Address: "area-haus:1", Key: "ALARM", Op: "true", Label: "{ALARM_KIND}: {ALARM_SENSOR}", Link: "/addons/alarm/"},
+		Body:      "{{ items[0].values.ALARM_KIND }}|{{ items[0].values.ALARM }}|{{ items[0].values.STATE }}|{{ link }}"}
+	kinds := []string{"NONE", "INTRUSION", "TAMPER", "PANIC"}
+	states := []string{"DISARMED", "ARMING"}
+	f := newFake(t, r)
+	f.c.Settings.RepeatMin = 0
+	f.c.Settings.BaseURL = "https://ccu.example"
+	f.e.o.ValueName = func(iface, address, key string, raw json.RawMessage) string {
+		var n int
+		if json.Unmarshal(raw, &n) != nil {
+			return ""
+		}
+		switch key {
+		case "ALARM_KIND":
+			return kinds[n]
+		case "STATE":
+			return states[n]
+		}
+		return ""
+	}
+	v := func(key, val string) { f.e.Value("Alarm", "area-haus:1", key, json.RawMessage(val), f.now, f.now) }
+	if w := Wanted(f.c); len(w) != 4 || !w["Alarm|area-haus:1|ALARM_SENSOR"] || !w["Alarm|area-haus:1|STATE"] {
+		t.Fatalf("wanted: %v", w)
+	}
+	// the seed
+	v("ALARM", "false")
+	v("ALARM_KIND", "0")
+	v("ALARM_SENSOR", `""`)
+	v("STATE", "1")
+	v("PRESS_SHORT", "true") // not named
+	v("OTHER", "1")
+	f.run(time.Minute)
+	// the alarm: its datapoints arrive one after the other, a moment apart
+	v("ALARM", "true")
+	f.run(Settle - 50*time.Millisecond)
+	v("ALARM_KIND", "1")
+	f.run(Settle - 50*time.Millisecond)
+	if len(f.take()) != 0 {
+		t.Fatal("fired before the other datapoints settled")
+	}
+	v("ALARM_SENSOR", `"Haustür"`)
+	f.run(Settle)
+	out := f.take()
+	if len(out) != 1 {
+		t.Fatalf("fire: %+v", out)
+	}
+	m := out[0].Message
+	if m.Title != "Kitchen window: INTRUSION: Haustür" || m.Body != "INTRUSION|true|ARMING|https://ccu.example/addons/alarm/" || m.Link != "https://ccu.example/addons/alarm/" || m.Items[0].Values["ALARM_SENSOR"] != "Haustür" {
+		t.Errorf("message: %+v", m)
+	}
+	// what is open says the same, although the datapoints change after the message
+	v("ALARM_SENSOR", `"Fenster"`)
+	if open := f.e.OpenDatapoints(); len(open) != 1 || open[0].Line != "Kitchen window: INTRUSION: Haustür" {
+		t.Errorf("open: %+v", open)
+	}
+	// a restart keeps what was said
+	b, _ := f.e.Export()
+	e2 := New(f.e.o)
+	e2.Import(b)
+	f.e = e2
+	v("ALARM_KIND", "0")
+	v("ALARM_SENSOR", `""`)
+	v("ALARM", "false")
+	f.run(time.Second)
+	out = f.take()
+	if len(out) != 1 || out[0].Message.Title != "Resolved: Kitchen window: INTRUSION: Haustür" || out[0].Message.Priority != message.Normal || !strings.HasPrefix(out[0].Message.Body, "INTRUSION|true|") {
+		t.Fatalf("resolved: %+v", out)
+	}
+	// the next alarm says its own; a datapoint nothing is known of is "?"
+	f.c.Rules[0].Datapoint.Label = "{ALARM_KIND|PANIC=Panik} {NEW}"
+	v("ALARM_KIND", "3")
+	v("ALARM", "true")
+	f.run(time.Second)
+	if out = f.take(); len(out) != 1 || out[0].Message.Title != "Kitchen window: Panik ?" {
+		t.Fatalf("second: %+v", out)
+	}
+	// a comparison with a list entry's name
+	f.c.Rules = append(f.c.Rules, config.Rule{ID: "panic", Name: "Panic", Enabled: true, Source: config.SrcDatapoint, Channels: []string{}, Priority: message.High,
+		Datapoint: &config.Datapoint{Interface: "Alarm", Address: "area-haus:1", Key: "ALARM_KIND", Op: "eq", Value: "PANIC"}},
+		config.Rule{ID: "not-panic", Name: "Not panic", Enabled: true, Source: config.SrcDatapoint, Channels: []string{}, Priority: message.High,
+			Datapoint: &config.Datapoint{Interface: "Alarm", Address: "area-haus:1", Key: "ALARM_KIND", Op: "ne", Value: "PANIC"}})
+	v("ALARM_KIND", "3")
+	f.run(time.Second)
+	if out = f.take(); len(out) != 1 || out[0].Rule.ID != "panic" || out[0].Message.Title != "Kitchen window: ALARM_KIND = PANIC" {
+		t.Fatalf("by name: %+v", out)
+	}
+	v("ALARM_KIND", "2")
+	f.run(time.Second)
+	if out = f.take(); len(out) != 1 || out[0].Rule.ID != "not-panic" || out[0].Message.Title != "Kitchen window: ALARM_KIND = TAMPER" {
+		t.Fatalf("not by name: %+v", out)
+	}
+}
+
+// A key press with a text that names another datapoint says that datapoint's value.
+func TestKeyPressNamesOthers(t *testing.T) {
+	r := config.Rule{ID: "bell", Name: "Bell", Enabled: true, Source: config.SrcDatapoint, Channels: []string{}, Priority: message.High,
+		Datapoint: &config.Datapoint{Interface: "HmIP-RF", Address: "A:1", Key: "PRESS_SHORT", Op: "true", Label: "rang, battery {OPERATING_VOLTAGE} V {PRESS_LONG}"}}
+	f := newFake(t, r)
+	f.e.Value("HmIP-RF", "A:1", "OPERATING_VOLTAGE", json.RawMessage("2.9"), f.now, f.now)
+	f.e.Value("HmIP-RF", "A:1", "PRESS_LONG", json.RawMessage("true"), f.now, f.now)
+	f.e.Value("HmIP-RF", "A:1", "PRESS_SHORT", json.RawMessage("true"), f.now, f.now)
+	f.run(time.Second)
+	if out := f.take(); len(out) != 1 || out[0].Message.Title != "Kitchen window: rang, battery 2.9 V ?" {
+		t.Fatalf("press: %+v", out)
+	}
+}
+
+func TestSampleNamesOthers(t *testing.T) {
+	f := newFake(t)
+	r := config.Rule{ID: "x", Name: "x", Enabled: true, Source: config.SrcDatapoint, Priority: message.Normal,
+		Datapoint: &config.Datapoint{Interface: "Alarm", Address: "area-haus:1", Key: "ALARM_SENSOR", Op: "ne", Value: "", Label: "{ALARM_KIND|PANIC=Panik}: {ALARM_SENSOR}"}}
+	if m := f.e.Sample(r, f.now); m.Title != "Kitchen window: ‹ALARM_KIND›: …" {
+		t.Errorf("sample: %q", m.Title)
+	}
+	r.Datapoint.Op, r.Datapoint.Value, r.Datapoint.Label = "eq", "PANIC", ""
+	if m := f.e.Sample(r, f.now); m.Title != "Kitchen window: ALARM_SENSOR = PANIC" {
+		t.Errorf("sample by name: %q", m.Title)
 	}
 }

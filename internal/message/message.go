@@ -38,14 +38,17 @@ type Item struct {
 	Detail   string `json:"detail,omitempty"`
 	Resolved bool   `json:"resolved"`
 	// Severity is error, warning or info where the source has one.
-	Severity  string    `json:"severity,omitempty"`
-	Device    string    `json:"device,omitempty"`
-	Interface string    `json:"interface,omitempty"`
-	Address   string    `json:"address,omitempty"`
-	Rooms     []string  `json:"rooms,omitempty"`
-	Datapoint string    `json:"datapoint,omitempty"`
-	Value     any       `json:"value,omitempty"`
-	Since     time.Time `json:"since,omitzero"`
+	Severity  string   `json:"severity,omitempty"`
+	Device    string   `json:"device,omitempty"`
+	Interface string   `json:"interface,omitempty"`
+	Address   string   `json:"address,omitempty"`
+	Rooms     []string `json:"rooms,omitempty"`
+	Datapoint string   `json:"datapoint,omitempty"`
+	Value     any      `json:"value,omitempty"`
+	// Values are the datapoints a datapoint rule's message says, as texts by their names: the
+	// rule's own and the others of its channel that its texts name; a list's entry by its name.
+	Values map[string]string `json:"values,omitempty"`
+	Since  time.Time         `json:"since,omitzero"`
 	// Link is a path of the system's page for this item (a warning's own link).
 	Link string `json:"link,omitempty"`
 }
@@ -79,10 +82,14 @@ func (m Message) Context() map[string]any {
 		if rooms == nil {
 			rooms = []string{}
 		}
+		values := map[string]any{}
+		for k, v := range it.Values {
+			values[k] = v
+		}
 		items = append(items, map[string]any{
 			"key": it.Key, "title": it.Title, "text": it.Text, "line": it.Line, "detail": it.Detail, "resolved": it.Resolved,
 			"severity": it.Severity, "device": it.Device, "interface": it.Interface, "address": it.Address, "rooms": rooms,
-			"datapoint": it.Datapoint, "value": it.Value, "since": it.Since, "link": it.Link,
+			"datapoint": it.Datapoint, "value": it.Value, "values": values, "since": it.Since, "link": it.Link,
 		})
 		lines = append(lines, it.Line)
 	}

@@ -114,6 +114,7 @@ func New(o Options) http.Handler {
 	handle(api, "GET /api/v1/history", s.history)
 	handle(api, "DELETE /api/v1/history", s.clearHistory)
 	handle(api, "GET /api/v1/devices", s.devices)
+	handle(api, "GET /api/v1/datapoints", s.datapoints)
 	api.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		addonkit.WriteError(w, http.StatusNotFound, "not-found", r.URL.Path)
 	})
@@ -432,6 +433,24 @@ func (s *server) devices(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	l, err := s.o.Sources.Devices(ctx, s.o.Store.Get().Settings.Language)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": "system", "message": err.Error()})
+		return
+	}
+	writeJSON(w, 200, l)
+}
+
+// GET /datapoints?interface=…&address=…: what the description of a channel says of its
+// datapoints - which are lists and what their entries are called - for the rule's form.
+func (s *server) datapoints(w http.ResponseWriter, r *http.Request) {
+	iface, address := r.URL.Query().Get("interface"), r.URL.Query().Get("address")
+	if iface == "" || address == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid", "message": "interface and address are needed"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	l, err := s.o.Sources.Datapoints(ctx, iface, address)
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]any{"error": "system", "message": err.Error()})
 		return

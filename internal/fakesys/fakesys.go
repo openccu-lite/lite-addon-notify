@@ -58,6 +58,8 @@ func New() *Server {
 			"HmIP-RF.0000D3C99C6B41:1": map[string]any{"name": "Fenster Küche", "enums": []string{"room/kitchen"}},
 			"HmIP-RF.000A1BE9A1B2C3":   map[string]any{"name": "Heizung Bad", "enums": []string{"room/bath"}},
 			"HmIP-RF.000A1BE9A1B2C3:1": map[string]any{"name": "Heizung Bad:1", "enums": []string{"room/bath"}},
+			"Alarm.area-haus":          map[string]any{"name": "Haus"},
+			"Alarm.area-haus:1":        map[string]any{"name": "Haus"},
 		},
 		"enums": map[string]any{"room": map[string]any{"name": map[string]string{"de": "Räume", "en": "Rooms"}, "tree": []any{
 			map[string]any{"id": "kitchen", "name": map[string]string{"de": "Küche", "en": "Kitchen"}},
@@ -68,6 +70,25 @@ func New() *Server {
 		{"interface": "HmIP-RF", "address": "0000D3C99C6B41:1", "datapoint": "STATE", "value": 0, "ts": now, "lc": now, "confirmed": true, "source": "event"},
 		{"interface": "HmIP-RF", "address": "0000D3C99C6B41:0", "datapoint": "LOW_BAT", "value": false, "ts": now, "lc": now, "confirmed": true, "source": "event"},
 		{"interface": "HmIP-RF", "address": "000A1BE9A1B2C3:1", "datapoint": "ACTUAL_TEMPERATURE", "value": 21.5, "ts": now, "lc": now, "confirmed": true, "source": "event"},
+	}
+	// an area of the alarm addon: a device of an addon's own interface, with list datapoints
+	// (STATE, ALARM_KIND) and a text one (ALARM_SENSOR) that change together
+	s.Lite.Devices = map[string][]map[string]any{"Alarm": {
+		{"ADDRESS": "area-haus", "TYPE": "ALARM-AREA", "FIRMWARE": "1.2", "VERSION": 1},
+		{"ADDRESS": "area-haus:1", "TYPE": "ALARM_AREA", "PARENT": "area-haus", "VERSION": 1},
+	}}
+	enum := func(list ...string) map[string]any {
+		return map[string]any{"TYPE": "ENUM", "OPERATIONS": 5, "MIN": 0, "MAX": len(list) - 1, "DEFAULT": 0, "VALUE_LIST": list}
+	}
+	s.Lite.Paramsets = map[string]map[string]any{"Alarm/ALARM-AREA/1.2/1/ALARM_AREA/VALUES": {
+		"STATE":        enum("DISARMED", "ARMING", "ARMED_PERIMETER", "ARMED_FULL", "ENTRY_DELAY", "TRIGGERED"),
+		"ARM":          map[string]any{"TYPE": "ENUM", "OPERATIONS": 2, "VALUE_LIST": []string{"DISARMED", "PERIMETER", "FULL"}},
+		"ALARM":        map[string]any{"TYPE": "BOOL", "OPERATIONS": 5},
+		"ALARM_KIND":   enum("NONE", "INTRUSION", "TAMPER", "PANIC", "HAZARD"),
+		"ALARM_SENSOR": map[string]any{"TYPE": "STRING", "OPERATIONS": 5},
+	}}
+	for key, value := range map[string]any{"STATE": 0, "ALARM": false, "ALARM_KIND": 0, "ALARM_SENSOR": ""} {
+		s.Lite.State = append(s.Lite.State, map[string]any{"interface": "Alarm", "address": "area-haus:1", "datapoint": key, "value": value, "ts": now, "lc": now, "confirmed": true, "source": "event"})
 	}
 	s.Lite.EventID = "boot1-0"
 	return s

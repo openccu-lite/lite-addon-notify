@@ -104,6 +104,8 @@ type Sources struct {
 	dirty bool
 	state map[string]*State
 	names *litesource.Names
+	// descs holds the datapoint descriptions of the rules' channels, by "interface|address".
+	descs map[string]litesource.Paramset
 	kick  chan struct{}
 	// dpKick wakes the datapoint loop after a configuration change.
 	dpKick chan struct{}

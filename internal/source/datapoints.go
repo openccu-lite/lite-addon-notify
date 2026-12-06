@@ -2,6 +2,7 @@ package source
 
 import (
 	"context"
+	"encoding/json"
 	"sort"
 	"strings"
 	"time"
@@ -70,6 +71,12 @@ func (s *Sources) watch(ctx context.Context, wanted map[string]bool) {
 	key := strings.Join(wantedList(wanted), "\n")
 	f := filterOf(wanted)
 	s.RefreshNames(ctx)
+	// the descriptions say which datapoints are lists; an interface that is not up yet (an
+	// addon's own, after a restart of the system) is asked again, ever more rarely
+	described := s.describe(ctx, wanted)
+	retry := 15 * time.Second
+	again := time.NewTimer(retry)
+	defer again.Stop()
 	seed := func() (string, bool) {
 		snap, err := s.o.Lite.State(ctx, f)
 		if err != nil {
@@ -109,6 +116,19 @@ func (s *Sources) watch(ctx context.Context, wanted map[string]bool) {
 			if strings.Join(wantedList(engine.Wanted(s.o.Config())), "\n") != key {
 				return
 			}
+		case <-again.C:
+			if described {
+				continue
+			}
+			if described = s.describe(ctx, wanted); described {
+				// a comparison with a list entry's name can be judged now
+				if _, ok := seed(); ok {
+					s.wake()
+				}
+				continue
+			}
+			retry = min(2*retry, 10*time.Minute)
+			again.Reset(retry)
 		case m, open := <-events:
 			if !open {
 				return
@@ -133,6 +153,109 @@ func (s *Sources) watch(ctx context.Context, wanted map[string]bool) {
 			}
 		}
 	}
+}
+
+// describe reads the datapoint descriptions of the watched channels; false while one is missing.
+func (s *Sources) describe(ctx context.Context, wanted map[string]bool) bool {
+	byIface := map[string]map[string]bool{}
+	for k := range wanted {
+		p := strings.SplitN(k, "|", 3)
+		if byIface[p[0]] == nil {
+			byIface[p[0]] = map[string]bool{}
+		}
+		byIface[p[0]][p[1]] = true
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	descs := map[string]litesource.Paramset{}
+	complete := true
+	for iface, set := range byIface {
+		addrs := make([]string, 0, len(set))
+		for a := range set {
+			addrs = append(addrs, a)
+		}
+		sort.Strings(addrs)
+		keys, sets, err := s.o.Lite.Descriptions(ctx, iface, addrs)
+		if err != nil {
+			complete = false
+			continue
+		}
+		for _, a := range addrs {
+			if ps, ok := sets[keys[a]]; ok && keys[a] != "" && ps != nil {
+				descs[iface+"|"+a] = ps
+			} else {
+				complete = false
+			}
+		}
+	}
+	s.mu.Lock()
+	// what an earlier read knew stays known while the interface does not answer
+	for iface, set := range byIface {
+		for addr := range set {
+			if _, ok := descs[iface+"|"+addr]; !ok {
+				if old, had := s.descs[iface+"|"+addr]; had {
+					descs[iface+"|"+addr] = old
+				}
+			}
+		}
+	}
+	s.descs = descs
+	s.mu.Unlock()
+	return complete
+}
+
+// listName answers a list datapoint's entry for a value: VALUE_LIST's name at the number.
+func listName(d litesource.ParamDesc, raw json.RawMessage) string {
+	if len(d.ValueList) == 0 {
+		return ""
+	}
+	var f float64
+	if json.Unmarshal(raw, &f) != nil || f < 0 || f != float64(int(f)) || int(f) >= len(d.ValueList) {
+		return ""
+	}
+	return d.ValueList[int(f)]
+}
+
+// ValueName answers the name of a list datapoint's value, "" for a datapoint that is no list or
+// that no description is known of.
+func (s *Sources) ValueName(iface, address, key string, raw json.RawMessage) string {
+	s.mu.Lock()
+	d, ok := s.descs[iface+"|"+address][key]
+	s.mu.Unlock()
+	if !ok {
+		return ""
+	}
+	return listName(d, raw)
+}
+
+// Datapoint is one datapoint of a channel as the rule's form shows it.
+type Datapoint struct {
+	Key  string `json:"key"`
+	Type string `json:"type"`
+	Unit string `json:"unit,omitempty"`
+	// List holds a list datapoint's entries: the value is the entry's number.
+	List []string `json:"list,omitempty"`
+}
+
+// Datapoints lists what a channel's description says of its datapoints that can be read or
+// report events.
+func (s *Sources) Datapoints(ctx context.Context, iface, address string) ([]Datapoint, error) {
+	out := []Datapoint{}
+	if s.o.Lite == nil {
+		return out, nil
+	}
+	keys, sets, err := s.o.Lite.Descriptions(ctx, iface, []string{address})
+	if err != nil {
+		return nil, err
+	}
+	for key, d := range sets[keys[address]] {
+		if d.Operations&5 == 0 {
+			continue
+		}
+		out = append(out, Datapoint{Key: key, Type: d.Type, Unit: d.Unit, List: d.ValueList})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
+	return out, nil
 }
 
 func (s *Sources) wake() {

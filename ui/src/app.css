@@ -768,3 +768,48 @@ input.nfy-time {
 .nfy-form input.nfy-narrow {
     width: 7em;
 }
+
+/* a rule another page made ready: what the user has to do, above the form */
+.nfy-prefill {
+    margin: 0 0 10px;
+    padding: 6px 10px;
+    border-left: 3px solid var(--hmm-accent, #2a7de1);
+    background: var(--hmm-bg-sunken, transparent);
+}
+
+.nfy-prefill strong {
+    display: block;
+    margin-top: 4px;
+}
+
+.nfy-prefill-warn {
+    border-left-color: var(--hmm-warn, #b7791f);
+}
+
+/* the "?" beside a help text: the readme's section */
+.nfy-help-link {
+    display: inline-block;
+    min-width: 1.4em;
+    margin-left: 4px;
+    border: 1px solid var(--hmm-border, currentColor);
+    border-radius: 999px;
+    text-align: center;
+    text-decoration: none;
+    color: inherit;
+}
+
+/* a phone: the forms are one column, a field below its label */
+@media (max-width: 40rem) {
+    .nfy-form,
+    .nfy-form-inner {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 4px;
+    }
+
+    .nfy-form > label,
+    .nfy-form > span,
+    .nfy-form-inner > label,
+    .nfy-form-inner > span {
+        margin-top: 6px;
+    }
+}

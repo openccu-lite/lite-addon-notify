@@ -1,5 +1,6 @@
 <script lang="ts">
     // The rules: which events go to which channels, and how.
+    import {untrack} from 'svelte';
     import {t} from 'occulite-ui/i18n';
     import type {NoticesStore} from 'occulite-ui/notices';
 
@@ -8,7 +9,9 @@
     import {del, post, put} from './api.js';
     import {ruleChannels, ruleFilter, seconds, SOURCES, type Config, type Rule, type Source} from './model.js';
 
-    let {config, notices, onchanged}: {config: Config; notices: NoticesStore; onchanged: (c: Config) => void} = $props();
+    // prefill: a rule another page made ready through a link; its form opens once, onprefilled
+    // says that it did
+    let {config, notices, onchanged, prefill, onprefilled}: {config: Config; notices: NoticesStore; onchanged: (c: Config) => void; prefill?: Rule | undefined; onprefilled?: () => void} = $props();
 
     let dialogOpen = $state(false);
     let editing = $state<Rule | undefined>();
@@ -16,9 +19,24 @@
     let picking = $state(false);
     let removing = $state<Rule | undefined>();
     let testing = $state('');
+    let given = $state<Rule | undefined>();
+
+    $effect(() => {
+        const p = prefill;
+        if (!p) return;
+        untrack(() => {
+            picking = false;
+            editing = undefined;
+            newSource = 'datapoint';
+            given = p;
+            dialogOpen = true;
+            onprefilled?.();
+        });
+    });
 
     function add(source: Source) {
         picking = false;
+        given = undefined;
         editing = undefined;
         newSource = source;
         dialogOpen = true;
@@ -98,7 +116,7 @@
                         <td class="nfy-cell-actions">
                             <button class="hmm-button nfy-fixed" disabled={testing !== '' || config.channels.length === 0} onclick={() => test(r)} data-testid="rule-test-{r.id}">{testing === r.id ? t('Testing…') : t('Test')}</button>
                             <button class="hmm-button nfy-switch" onclick={() => toggle(r)} data-testid="rule-toggle-{r.id}">{r.enabled ? t('Switch off') : t('Switch on')}</button>
-                            <button class="hmm-button" onclick={() => ((editing = r), (newSource = undefined), (dialogOpen = true))} data-testid="rule-edit-{r.id}">{t('Edit')}</button>
+                            <button class="hmm-button" onclick={() => ((editing = r), (given = undefined), (newSource = undefined), (dialogOpen = true))} data-testid="rule-edit-{r.id}">{t('Edit')}</button>
                             <button class="hmm-button" onclick={() => (removing = r)} data-testid="rule-remove-{r.id}">{t('Remove')}</button>
                         </td>
                     </tr>
@@ -109,6 +127,6 @@
     <p class="nfy-help">{t('Every event runs through all rules of its kind; each rule that takes it sends its own message. Test sends a sample of the rule to its channels.')}</p>
 </section>
 
-<RuleDialog open={dialogOpen} rule={editing} source={newSource} {config} onclose={() => (dialogOpen = false)} onsaved={(c) => ((dialogOpen = false), onchanged(c), notices.push('info', t('Saved.')))} />
+<RuleDialog open={dialogOpen} rule={editing} source={newSource} prefill={given} {config} onclose={() => (dialogOpen = false)} onsaved={(c) => ((dialogOpen = false), onchanged(c), notices.push('info', t('Saved.')))} />
 
 <ConfirmDialog open={removing !== undefined} title={t('Remove rule')} message={removing ? t('Remove the rule {name}?', {name: removing.name}) : ''} confirmLabel={t('Remove')} danger onconfirm={remove} onclose={() => (removing = undefined)} />
