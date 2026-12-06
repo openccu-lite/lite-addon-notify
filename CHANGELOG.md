@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.2.0] - 2026-12-06
+
+Datapoint rules say more, and another page of the system can make one ready.
+
+- **A rule made ready by a link:** `/addons/notify/#rule-new?interface=…&address=…&key=…` opens a datapoint rule's
+  form filled in - the datapoint, the condition, the text, the priority, "also when it is over", the name. You only
+  choose the channels and save; nothing is saved before that. A page inside the system's shell hands the same over
+  through the session storage. The form names a rule that already watches the same datapoint with the same condition.
+- **Other datapoints in the text:** `{ALARM_SENSOR}` in what the message says is the value of that datapoint of the
+  same channel when the rule fires; `{ALARM_KIND|INTRUSION=Einbruch|PANIC=Panik}` gives words of your own for values.
+  A rule waits a moment for datapoints an interface changes in one go, and the "resolved" message says what the
+  report said. Templates see the same as `items[0].values.NAME`.
+- **Lists by name:** a list datapoint appears with its entry's name (`ARMED_FULL`) instead of the number, the
+  condition compares with a name as well, and the form shows the entries.
+- **An empty comparison value:** "is not" with nothing reports as soon as a text datapoint says something.
+- **A link in the message:** a datapoint rule can link to a path of the system's page.
+- The forms are one column on a phone.
+
 ## [0.1.0] - 2026-11-21
 
 The first release, for openccu-lite 1.2.0 and later.

@@ -752,7 +752,8 @@ button.nfy-switch {
 
 .nfy-cond {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 7em;
+    /* the value may be a list entry's name (ARMED_PERIMETER) */
+    grid-template-columns: minmax(0, 3fr) minmax(7em, 2fr);
     gap: 6px;
 }
 
